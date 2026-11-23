@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+
+# Local data: database, uploaded photos, cutouts, ONNX models (large / personal)
+data/
+
+# macOS
+.DS_Store
+
+# Local review artifacts (contain personal photos)
+/segmentation_before_after.jpg
