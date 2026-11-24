@@ -230,19 +230,23 @@ def extract_garment_colors(
     # Shading splits one fabric into several clusters (light blue / mid blue /
     # shadow blue). Vote per colour *family* so those shares add up.
     family_share: Dict[str, float] = {}
+    fam_lum_max: Dict[str, float] = {}
     named = []
     for center, share in zip(centers, shares):
         name, hex_val, temp = match_fashion_color(tuple(int(x) for x in center))
         fam = COLOR_FAMILY.get(name, name)
         family_share[fam] = family_share.get(fam, 0.0) + float(share)
         named.append((name, hex_val, temp, fam, float(share)))
+        family_lum = 0.299 * center[0] + 0.587 * center[1] + 0.114 * center[2]
+        fam_lum_max[fam] = max(fam_lum_max.get(fam, 0.0), float(family_lum))
 
     ranked = sorted(family_share.items(), key=lambda kv: -kv[1])
     win_fam = ranked[0][0]
     # Pale coloured garments read as "white" under studio light; a real white
-    # garment rarely has 40%+ of chromatic pixels.
+    # garment rarely has 40%+ of *light* chromatic pixels. Dark accents (a gum
+    # sole, a leather trim) don't count — they're details, not the base colour.
     if win_fam == "white":
-        chroma = [(f, v) for f, v in ranked if f not in ("white", "grey", "black")]
+        chroma = [(f, v) for f, v in ranked if f not in ("white", "grey", "black") and fam_lum_max.get(f, 0) >= 140]
         if chroma and chroma[0][1] >= 0.40:
             win_fam = chroma[0][0]
 

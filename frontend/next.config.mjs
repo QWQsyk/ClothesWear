@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  experimental: {
+    // LLM curation of outfits can take 30s+; the dev proxy's default is 30s
+    proxyTimeout: 120000,
+  },
   async rewrites() {
     return [
       {

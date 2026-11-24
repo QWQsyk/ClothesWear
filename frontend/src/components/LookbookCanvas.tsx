@@ -147,7 +147,7 @@ export default function LookbookCanvas({
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            AI 虚拟试穿 / 上身画报
+            同框比例画报
           </button>
         </div>
 
@@ -304,7 +304,7 @@ export default function LookbookCanvas({
             <div className="relative w-full h-full flex flex-col items-center">
               <img
                 src={outfit.tryon_image_path}
-                alt="AI Try-On Composite"
+                alt="全身照与单品同框画报"
                 className="w-full h-full object-contain rounded-xl"
               />
               <button
@@ -315,7 +315,7 @@ export default function LookbookCanvas({
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${tryOnLoading ? "animate-spin" : ""}`}
                 />
-                {tryOnLoading ? "合成中..." : "重新合成上身预览画报"}
+                {tryOnLoading ? "排版中..." : "重新生成画报"}
               </button>
             </div>
           ) : (
@@ -325,10 +325,10 @@ export default function LookbookCanvas({
               </div>
               <div>
                 <h4 className="font-serif text-base text-charcoal">
-                  生成上身比例与试穿画报
+                  生成同框比例画报
                 </h4>
                 <p className="text-xs text-warmgray mt-1.5 leading-relaxed">
-                  如果您在「个人审美档案」中上传了全身照，系统会将全身底图与本套透明底单品进行同框合成，并支持调用云端生图模型渲染试穿效果。
+                  把你在「个人审美档案」里上传的全身照和本套单品抠图并排排版成一张画报，方便对照身材比例与配色。这不是 AI 试穿：衣服不会被「穿」到照片里的人身上。
                 </p>
               </div>
               <button
@@ -339,7 +339,7 @@ export default function LookbookCanvas({
                 <Sparkles
                   className={`w-4 h-4 ${tryOnLoading ? "animate-spin" : ""}`}
                 />
-                {tryOnLoading ? "正在为您合成画报..." : "立即生成试穿与叠穿画报"}
+                {tryOnLoading ? "正在排版画报..." : "生成同框画报"}
               </button>
             </div>
           )}

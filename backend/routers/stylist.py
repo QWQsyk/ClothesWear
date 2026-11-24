@@ -1,25 +1,31 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import AISettings, CalendarLog, Garment, Outfit, UserProfile
-from ..schemas import CanvasLayoutUpdateRequest, OutfitRefineRequest, StylistRequest
+from ..models import AISettings, CalendarLog, Garment, Outfit, OutfitFeedback, UserProfile
+from ..schemas import CanvasLayoutUpdateRequest, OutfitFeedbackRequest, OutfitRefineRequest, StylistRequest
 from ..services.ai_engine import (
     diagnose_wardrobe_gaps,
     generate_stylist_outfits,
     generate_tryon_visual,
     refine_outfit_conversational,
 )
-from ..services.weather import get_tomorrow_weather
+from ..services.preferences import clear_feedback, compute_preferences, outfit_feedback_state, record_feedback
+from ..services.weather import get_weather_for_date
+
+UNSAVED_TTL = timedelta(days=3)  # unsaved proposals are pruned after this
+RECENT_WINDOW = timedelta(hours=12)  # unsaved proposals still shown after a reload
 
 router = APIRouter(prefix="/api/stylist", tags=["stylist"])
 
 
-def _hydrate_outfit(outfit: Outfit, garment_map: Dict[int, Garment]) -> Dict[str, Any]:
+def _hydrate_outfit(
+    outfit: Outfit, garment_map: Dict[int, Garment], feedback: Optional[str] = None
+) -> Dict[str, Any]:
     g_list = []
     for gid in outfit.garment_ids or []:
         g = garment_map.get(gid)
@@ -59,6 +65,7 @@ def _hydrate_outfit(outfit: Outfit, garment_map: Dict[int, Garment]) -> Dict[str
         "aesthetic_score": outfit.aesthetic_score or 94,
         "chat_history": outfit.chat_history or [],
         "is_saved": outfit.is_saved,
+        "user_feedback": feedback,
         "created_at": outfit.created_at.isoformat() if outfit.created_at else None,
     }
 
@@ -67,8 +74,34 @@ def _hydrate_outfit(outfit: Outfit, garment_map: Dict[int, Garment]) -> Dict[str
 def list_outfits(db: Session = Depends(get_db)) -> List[Dict[str, Any]]:
     all_garments = db.query(Garment).all()
     garment_map = {g.id: g for g in all_garments}
-    outfits = db.query(Outfit).order_by(Outfit.id.desc()).limit(24).all()
-    return [_hydrate_outfit(o, garment_map) for o in outfits]
+    since = datetime.utcnow() - RECENT_WINDOW
+    outfits = (
+        db.query(Outfit)
+        .filter((Outfit.is_saved == True) | (Outfit.created_at >= since))  # noqa: E712
+        .order_by(Outfit.id.desc())
+        .limit(24)
+        .all()
+    )
+    return [_hydrate_outfit(o, garment_map, outfit_feedback_state(db, o.id)) for o in outfits]
+
+
+def _protected_outfit_ids(db: Session) -> set:
+    """Outfits referenced by the calendar must never be deleted."""
+    return {log.outfit_id for log in db.query(CalendarLog).all()}
+
+
+def _prune_unsaved(db: Session, extra_ids: List[int]) -> None:
+    protected = _protected_outfit_ids(db)
+    cutoff = datetime.utcnow() - UNSAVED_TTL
+    q = db.query(Outfit).filter(Outfit.is_saved == False)  # noqa: E712
+    for o in q.all():
+        if o.id in protected:
+            continue
+        if o.id in extra_ids or (o.created_at and o.created_at < cutoff):
+            db.query(OutfitFeedback).filter(
+                OutfitFeedback.outfit_id == o.id, OutfitFeedback.signal.in_(["like", "dislike"])
+            ).update({"outfit_id": None}, synchronize_session=False)  # keep the taste signal
+            db.delete(o)
 
 
 @router.post("/generate")
@@ -86,10 +119,11 @@ async def generate_outfits_endpoint(
     profile = db.query(UserProfile).first() or UserProfile()
     settings = db.query(AISettings).first() or AISettings()
 
-    weather = await get_tomorrow_weather(
+    weather = await get_weather_for_date(
         lat=profile.city_lat,
         lon=profile.city_lon,
         city_display=profile.city_display or "上海",
+        target_date=req.target_date,
     )
     if req.custom_temp_min is not None:
         weather["temp_min"] = req.custom_temp_min
@@ -109,6 +143,12 @@ async def generate_outfits_endpoint(
         for ro in recent_outfits:
             recent_worn_ids.extend(ro.garment_ids or [])
 
+    # "fast" skips the LLM (an AISettings copy without a key makes call_llm a no-op),
+    # so the rule engine's looks show instantly; the UI then asks for "full".
+    run_settings = settings
+    if (req.mode or "full") == "fast":
+        run_settings = AISettings(active_provider="cloud_openai", openai_api_key="")
+
     generated = await generate_stylist_outfits(
         garments=garments,
         profile=profile,
@@ -118,7 +158,8 @@ async def generate_outfits_endpoint(
         must_include_ids=req.must_include_ids or [],
         wake_up_idle=bool(req.wake_up_idle),
         recent_worn_ids=list(set(recent_worn_ids)),
-        settings=settings,
+        settings=run_settings,
+        preferences=compute_preferences(db),
     )
 
     garment_map = {g.id: g for g in garments}
@@ -139,7 +180,7 @@ async def generate_outfits_endpoint(
             styling_tips=item["styling_tips"],
             aesthetic_score=item["aesthetic_score"],
             chat_history=[],
-            is_saved=True,
+            is_saved=False,  # only favourited / scheduled outfits are kept
             is_demo=False,
         )
         db.add(new_outfit)
@@ -147,7 +188,11 @@ async def generate_outfits_endpoint(
         db.refresh(new_outfit)
         saved_outfits.append(_hydrate_outfit(new_outfit, garment_map))
 
+    _prune_unsaved(db, list(req.replace_ids or []))
+    db.commit()
+
     return {
+        "mode": req.mode or "full",
         "weather": weather,
         "outfits": saved_outfits,
         "wardrobe_notes": diagnose_wardrobe_gaps(garments, weather),
@@ -177,6 +222,9 @@ async def refine_outfit_endpoint(
         settings=settings,
     )
 
+    before, after = set(outfit.garment_ids or []), set(result["garment_ids"] or [])
+    record_feedback(db, "swap_out", before - after, outfit.id)
+    record_feedback(db, "swap_in", after - before, outfit.id)
     outfit.garment_ids = result["garment_ids"]
     outfit.canvas_layout = result["canvas_layout"]
     outfit.color_palette = result["color_palette"]
@@ -190,7 +238,40 @@ async def refine_outfit_endpoint(
 
     db.commit()
     db.refresh(outfit)
-    return _hydrate_outfit(outfit, garment_map)
+    return _hydrate_outfit(outfit, garment_map, outfit_feedback_state(db, outfit.id))
+
+
+@router.post("/outfits/{outfit_id}/feedback")
+def outfit_feedback(
+    outfit_id: int,
+    req: OutfitFeedbackRequest,
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """👍 saves the outfit and teaches the engine; 👎 teaches it what to avoid."""
+    outfit = db.query(Outfit).filter(Outfit.id == outfit_id).first()
+    if not outfit:
+        raise HTTPException(status_code=404, detail="未找到该穿搭方案")
+    if req.signal not in ("like", "dislike", "clear"):
+        raise HTTPException(status_code=400, detail="signal 只能是 like / dislike / clear")
+    clear_feedback(db, outfit.id, ["like", "dislike"])
+    if req.signal in ("like", "dislike"):
+        record_feedback(db, req.signal, outfit.garment_ids or [], outfit.id)
+    in_calendar = outfit.id in _protected_outfit_ids(db)
+    outfit.is_saved = req.signal == "like" or in_calendar
+    db.commit()
+    db.refresh(outfit)
+    garment_map = {g.id: g for g in db.query(Garment).all()}
+    return _hydrate_outfit(outfit, garment_map, outfit_feedback_state(db, outfit.id))
+
+
+@router.get("/preferences")
+def get_learned_preferences(db: Session = Depends(get_db)) -> Dict[str, Any]:
+    prefs = compute_preferences(db)
+    return {
+        "n_signals": prefs["n_signals"],
+        "liked": prefs["liked_names"],
+        "disliked": prefs["disliked_names"],
+    }
 
 
 @router.put("/outfits/{outfit_id}/canvas")

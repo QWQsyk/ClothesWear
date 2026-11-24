@@ -74,6 +74,7 @@ export interface Outfit {
   aesthetic_score: number;
   chat_history: { role: "user" | "assistant"; content: string }[];
   is_saved: boolean;
+  user_feedback?: "like" | "dislike" | null;
   created_at?: string;
 }
 

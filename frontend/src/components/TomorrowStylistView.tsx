@@ -15,6 +15,8 @@ import {
   Ruler,
   Lightbulb,
   X,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
 import {
   CanvasItem,
@@ -44,6 +46,34 @@ const OCCASIONS = [
   "聚餐派对",
 ];
 
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+function addDays(isoDate: string, days: number): string {
+  // pure calendar arithmetic in UTC, so the browser's timezone can't shift it
+  const d = new Date(isoDate + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The 7 plannable days, starting at "tomorrow" *in the profile city's timezone*
+ * (the backend's forecast date), not the browser's clock.
+ */
+function buildPlanDays(cityTomorrow: string) {
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(cityTomorrow, i);
+    const wd = WEEKDAYS[new Date(date + "T00:00:00Z").getUTCDay()];
+    const label = i === 0 ? "明天" : i === 1 ? "后天" : wd;
+    return { date, label, sub: `${date.slice(5)} ${wd}` };
+  });
+}
+
+function browserTomorrow(): string {
+  const d = new Date(Date.now() + 86400000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 const QUICK_REFINE_PROMPTS = [
   "换双更舒适休闲的鞋履",
   "明天早晚偏凉，换件更保暖的外套",
@@ -71,6 +101,24 @@ export default function TomorrowStylistView({
   const [refineInput, setRefineInput] = useState("");
   const [tryOnLoading, setTryOnLoading] = useState(false);
   const [scheduleToast, setScheduleToast] = useState("");
+  const PLAN_DAYS = React.useMemo(
+    () => buildPlanDays(weather?.date || browserTomorrow()),
+    [weather?.date]
+  );
+  const [targetDate, setTargetDate] = useState(PLAN_DAYS[0].date);
+  // when the city forecast arrives (or the city changes), snap to its tomorrow
+  useEffect(() => {
+    if (!PLAN_DAYS.some((d) => d.date === targetDate)) setTargetDate(PLAN_DAYS[0].date);
+  }, [PLAN_DAYS]);
+  const [planWeather, setPlanWeather] = useState<WeatherInfo | null>(null);
+  const [polishing, setPolishing] = useState(false);
+  // Forecast for the chosen day (falls back to the page-level tomorrow forecast)
+  const shownWeather: WeatherInfo | null =
+    planWeather && planWeather.date === targetDate
+      ? planWeather
+      : targetDate === PLAN_DAYS[0].date
+      ? weather
+      : planWeather;
   const [wardrobeNotes, setWardrobeNotes] = useState<string[]>([]);
 
   useEffect(() => {
@@ -103,30 +151,72 @@ export default function TomorrowStylistView({
     );
   };
 
+  const generateRequest = (mode: "fast" | "full", replaceIds: number[] = []) =>
+    fetch("/api/stylist/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        occasion,
+        mood,
+        must_include_ids: mustIncludeIds,
+        wake_up_idle: wakeUpIdle,
+        target_date: targetDate,
+        mode,
+        replace_ids: replaceIds,
+      }),
+    });
+
   const handleGenerate = async () => {
     setGenerating(true);
     setScheduleToast("");
+    let fastIds: number[] = [];
     try {
-      const resp = await fetch("/api/stylist/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          occasion,
-          mood,
-          must_include_ids: mustIncludeIds,
-          wake_up_idle: wakeUpIdle,
-        }),
-      });
+      // Phase 1: rule engine only — shows looks within a second or two
+      const resp = await generateRequest("fast");
       if (resp.ok) {
         const data = await resp.json();
         setWardrobeNotes(data.wardrobe_notes || []);
+        setPlanWeather(data.weather || null);
         if (data.outfits?.length) {
+          fastIds = data.outfits.map((o: Outfit) => o.id);
           setOutfits((prev) => [...data.outfits, ...prev]);
           setActiveIdx(0);
         }
       }
     } finally {
       setGenerating(false);
+    }
+    if (!fastIds.length) return;
+
+    // Phase 2: LLM curation + editorial copy, replacing the phase-1 looks
+    setPolishing(true);
+    try {
+      const resp = await generateRequest("full", fastIds);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.outfits?.length) {
+          setOutfits((prev) => [
+            ...data.outfits,
+            ...prev.filter((o) => !fastIds.includes(o.id)),
+          ]);
+          setActiveIdx(0);
+        }
+      }
+    } finally {
+      setPolishing(false);
+    }
+  };
+
+  const handleFeedback = async (outfit: Outfit, signal: "like" | "dislike") => {
+    const next = outfit.user_feedback === signal ? "clear" : signal;
+    const resp = await fetch(`/api/stylist/outfits/${outfit.id}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ signal: next }),
+    });
+    if (resp.ok) {
+      const updated: Outfit = await resp.json();
+      setOutfits((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
     }
   };
 
@@ -194,12 +284,12 @@ export default function TomorrowStylistView({
   };
 
   const handleLockForTomorrow = async (outfit: Outfit) => {
-    const tomorrow =
-      weather?.date ||
-      new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    const weatherSummary = weather
-      ? `${weather.temp_min}°C~${weather.temp_max}°C ${weather.weather_desc}`
+    const tomorrow = outfit.weather_snapshot?.date || targetDate;
+    const w = outfit.weather_snapshot?.date ? outfit.weather_snapshot : shownWeather;
+    const weatherSummary = w
+      ? `${w.temp_min}°C~${w.temp_max}°C ${w.weather_desc}`
       : "适宜温度";
+    const dayLabel = PLAN_DAYS.find((d) => d.date === tomorrow)?.label || tomorrow;
 
     const resp = await fetch("/api/calendar", {
       method: "POST",
@@ -209,18 +299,20 @@ export default function TomorrowStylistView({
         outfit_id: outfit.id,
         occasion: outfit.occasion || occasion,
         weather_summary: weatherSummary,
-        note: `已锁定明日穿搭：${outfit.title}`,
+        note: `已锁定${dayLabel}穿搭：${outfit.title}`,
       }),
     });
     if (resp.ok) {
       setScheduleToast(
-        `已将「${outfit.title}」锁定为明天 (${tomorrow}) 的专属穿搭，并更新单品穿着次数！`
+        `已将「${outfit.title}」锁定为${dayLabel} (${tomorrow}) 的穿搭，并更新单品穿着次数！`
       );
+      setOutfits((prev) => prev.map((o) => (o.id === outfit.id ? { ...o, is_saved: true } : o)));
       onScheduledToCalendar();
     }
   };
 
   const activeOutfit = outfits[activeIdx] || null;
+  const dayInfo = PLAN_DAYS.find((d) => d.date === targetDate) || PLAN_DAYS[0];
 
   return (
     <div className="space-y-8">
@@ -232,15 +324,15 @@ export default function TomorrowStylistView({
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-[10px] tracking-[0.2em] uppercase text-warmgray">
-                  TOMORROW&apos;S FORECAST · {weather?.city || "上海"}
+                  FORECAST · {shownWeather?.city || "上海"}
                 </span>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="font-serif text-3xl text-charcoal">
-                    {weather ? `${weather.temp_min}° ~ ${weather.temp_max}°C` : "13° ~ 20°C"}
+                    {shownWeather ? `${shownWeather.temp_min}° ~ ${shownWeather.temp_max}°C` : "13° ~ 20°C"}
                   </span>
                   <span className="text-sm text-mocha">
-                    {weather?.weather_icon || "🌤️"}{" "}
-                    {weather?.weather_desc || "秋高气爽"}
+                    {shownWeather?.weather_icon || "🌤️"}{" "}
+                    {shownWeather?.weather_desc || "秋高气爽"}
                   </span>
                 </div>
               </div>
@@ -251,21 +343,21 @@ export default function TomorrowStylistView({
               <span className="flex items-center gap-1">
                 <Thermometer className="w-3.5 h-3.5 text-mocha" />
                 温差{" "}
-                {weather
-                  ? `${weather.temp_max - weather.temp_min}°C`
+                {shownWeather
+                  ? `${shownWeather.temp_max - shownWeather.temp_min}°C`
                   : "7°C"}
               </span>
               <span className="flex items-center gap-1">
                 <Droplets className="w-3.5 h-3.5 text-mocha" />
-                降水概率 {weather?.rain_prob ?? 10}%
+                降水概率 {shownWeather?.rain_prob ?? 10}%
               </span>
               <span className="font-mono text-[11px]">
-                {weather?.date || "明日"}
+                {shownWeather?.date || "明日"}
               </span>
             </div>
 
             <p className="text-xs text-mocha mt-3 leading-relaxed bg-stone/70 px-3 py-2 rounded-xl border border-sand/80">
-              {weather?.advice ||
+              {shownWeather?.advice ||
                 "体感微凉舒适，非常适合风衣、西装外套与羊绒针织的层次叠穿。"}
             </p>
           </div>
@@ -289,10 +381,43 @@ export default function TomorrowStylistView({
               )}
             </div>
 
+            {/* Target date */}
+            <div>
+              <label className="block text-xs text-warmgray mb-2">
+                为哪一天搭配（天气按当天预报）
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {PLAN_DAYS.map((d) => (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => {
+                      setTargetDate(d.date);
+                      setPlanWeather(null);
+                      if (d.date !== PLAN_DAYS[0].date) {
+                        fetch(`/api/settings/weather?date=${d.date}`)
+                          .then((r) => (r.ok ? r.json() : null))
+                          .then((w) => w && setPlanWeather(w))
+                          .catch(() => {});
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-left border transition ${
+                      targetDate === d.date
+                        ? "bg-charcoal text-linen border-charcoal shadow-sm"
+                        : "bg-linen text-warmgray border-sand hover:text-charcoal"
+                    }`}
+                  >
+                    <span className="block text-xs font-medium">{d.label}</span>
+                    <span className="block text-[10px] opacity-70">{d.sub}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Occasion Chips */}
             <div>
               <label className="block text-xs text-warmgray mb-2">
-                1. 选择明日主要场合
+                1. 选择{dayInfo.label}的主要场合
               </label>
               <div className="flex flex-wrap gap-2">
                 {OCCASIONS.map((occ) => (
@@ -406,12 +531,12 @@ export default function TomorrowStylistView({
                 {generating ? (
                   <>
                     <Loader2 className="w-4 h-4 text-terracotta animate-spin" />
-                    造型师正在结合天气与三色法则为您搭配...
+                    正在按天气与搭配法则组合衣橱单品...
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4 text-terracotta" />
-                    为我生成明日高审美穿搭方案 (3套灵感)
+                    为{dayInfo.label}生成穿搭方案
                   </>
                 )}
               </button>
@@ -419,6 +544,13 @@ export default function TomorrowStylistView({
           </div>
         </div>
       </div>
+
+      {polishing && (
+        <div className="px-5 py-3 rounded-2xl bg-stone border border-sand text-xs text-mocha flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-terracotta" />
+          已先给出规则引擎的方案，AI 造型师正在结合场合与你的偏好精修，完成后会自动替换…
+        </div>
+      )}
 
       {scheduleToast && (
         <div className="px-5 py-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
@@ -515,13 +647,40 @@ export default function TomorrowStylistView({
                     </p>
                   </div>
 
-                  <button
-                    onClick={() => handleLockForTomorrow(activeOutfit)}
-                    className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-terracotta text-white text-xs font-medium hover:opacity-95 transition shadow-sm"
-                  >
-                    <CalendarCheck className="w-4 h-4" />
-                    锁定为明日穿搭
-                  </button>
+                  <div className="shrink-0 flex items-center gap-2">
+                    <button
+                      onClick={() => handleFeedback(activeOutfit, "like")}
+                      title="喜欢：收藏这套，并让推荐更懂你"
+                      className={`p-2.5 rounded-full border transition ${
+                        activeOutfit.user_feedback === "like"
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-white text-warmgray border-sand hover:text-charcoal"
+                      }`}
+                    >
+                      <ThumbsUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleFeedback(activeOutfit, "dislike")}
+                      title="不喜欢：以后少推荐这类组合"
+                      className={`p-2.5 rounded-full border transition ${
+                        activeOutfit.user_feedback === "dislike"
+                          ? "bg-red-500 text-white border-red-500"
+                          : "bg-white text-warmgray border-sand hover:text-charcoal"
+                      }`}
+                    >
+                      <ThumbsDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleLockForTomorrow(activeOutfit)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-terracotta text-white text-xs font-medium hover:opacity-95 transition shadow-sm"
+                    >
+                      <CalendarCheck className="w-4 h-4" />
+                      锁定为
+                      {PLAN_DAYS.find((d) => d.date === (activeOutfit.weather_snapshot?.date || targetDate))?.label ||
+                        activeOutfit.weather_snapshot?.date}
+                      穿搭
+                    </button>
+                  </div>
                 </div>
 
                 {/* Selected Wardrobe Garments Strip */}

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from typing import Optional, Any, Dict, List
+import time
+
 import httpx
 
 WMO_WEATHER_MAP = {
@@ -58,13 +60,44 @@ def _compute_layering_advice(temp_min: int, temp_max: int, rain_prob: int) -> st
     return "；".join(tips) + "。"
 
 
+_WEATHER_CACHE: Dict[str, Any] = {}
+_CACHE_SECONDS = 30 * 60
+
+
 async def get_tomorrow_weather(lat: float, lon: float, city_display: str = "上海") -> Dict[str, Any]:
-    tomorrow_date = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    return await get_weather_for_date(lat, lon, city_display, None)
+
+
+async def get_weather_for_date(
+    lat: float, lon: float, city_display: str = "上海", target_date: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Daily forecast for `target_date` (YYYY-MM-DD, up to 7 days ahead). Without
+    a date it returns *tomorrow in the city's own timezone* — the forecast's
+    day list starts at the city's local today, which can differ from this
+    machine's date (e.g. a Shanghai profile on a computer set to US time).
+    Results are cached for 30 minutes.
+    """
+    key = f"{lat:.3f},{lon:.3f},{target_date or 'city-tomorrow'}"
+    hit = _WEATHER_CACHE.get(key)
+    if hit and time.time() - hit[0] < _CACHE_SECONDS:
+        return dict(hit[1], city=city_display)
+    data = await _fetch_weather(lat, lon, city_display, target_date)
+    if data.get("source") == "live":
+        _WEATHER_CACHE[key] = (time.time(), data)
+    return data
+
+
+async def _fetch_weather(
+    lat: float, lon: float, city_display: str, target_date: Optional[str]
+) -> Dict[str, Any]:
+    # only used by the offline fallback below
+    tomorrow_date = target_date or (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
     url = (
         f"https://api.open-meteo.com/v1/forecast"
         f"?latitude={lat}&longitude={lon}"
         f"&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max,windspeed_10m_max"
-        f"&timezone=auto&forecast_days=3"
+        f"&timezone=auto&forecast_days=8"
     )
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
@@ -72,8 +105,11 @@ async def get_tomorrow_weather(lat: float, lon: float, city_display: str = "上�
             resp.raise_for_status()
             data = resp.json()
             daily = data.get("daily", {})
-            # Index 1 is tomorrow
-            idx = 1 if len(daily.get("time", [])) > 1 else 0
+            times = daily.get("time", [])
+            if target_date and target_date in times:
+                idx = times.index(target_date)
+            else:
+                idx = 1 if len(times) > 1 else 0  # times[0] is the city's local today
             t_max = round(daily["temperature_2m_max"][idx])
             t_min = round(daily["temperature_2m_min"][idx])
             w_code = int(daily["weathercode"][idx])

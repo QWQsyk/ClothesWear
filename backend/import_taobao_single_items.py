@@ -45,10 +45,26 @@ IMPORT_DIR = BASE_DIR / "data" / "import"
 STATE_PATH = IMPORT_DIR / "imported_state.json"
 
 CAND_FILES = [
+    "style_candidates_3.json",
+    "style_candidates_1.json",
+    "style_candidates_2.json",
     "all_candidates.json",
     "single_candidates.json",
     "single_candidates_2.json",
 ]
+
+# 本批次只采这些新风格关键词，避免重复已有风格
+ONLY_KW = {
+    "白底 玛丽珍鞋",
+    "白底图 玛丽珍鞋",
+    "白底 老爹鞋",
+    "白底 马丁靴",
+    "白底 长筒靴",
+    "白底 乐福鞋 女",
+    "白底 雪纺衬衫",
+    "白底 呢子大衣",
+    "白底 西装裤 直筒",
+}
 
 # 补充关键词 -> 基础子类（沿用原 KW_META 的季节/材质设定）
 KW_ALIAS = {
@@ -65,21 +81,86 @@ KW_ALIAS = {
     "白底图 板鞋": "小白鞋",
     "乐福鞋 平铺": "乐福鞋",
     "短靴 白底": "短靴",
+    "白底 针织开衫": "针织开衫",
+    "平铺 真丝衬衫": "真丝衬衫",
+    "白底 高领毛衣": "高领毛衣",
+    "平铺 牛仔外套": "牛仔外套",
+    "白底 冲锋衣": "冲锋衣",
+    "白底 西装外套 女": "西装外套",
+    "平铺 大衣 女": "毛呢大衣",
+    "白底 西装裤": "西装裤",
+    "平铺 工装裤": "工装裤",
+    "白底 灯芯绒裤": "灯芯绒裤",
+    "平铺 运动裤": "运动裤",
+    "白底 切尔西短靴": "切尔西靴",
+    "平铺 玛丽珍鞋": "玛丽珍鞋",
+    "白底 帆布鞋": "帆布鞋",
+    "平铺 跑鞋": "跑鞋",
+    "白底 玛丽珍鞋": "玛丽珍鞋",
+    "白底图 玛丽珍鞋": "玛丽珍鞋",
+    "白底 老爹鞋": "老爹鞋",
+    "白底 马丁靴": "马丁靴",
+    "白底 长筒靴": "长筒靴",
+    "白底 乐福鞋 女": "乐福鞋",
+    "白底 雪纺衬衫": "雪纺衬衫",
+    "白底 呢子大衣": "毛呢大衣",
+    "白底 西装裤 直筒": "西装裤",
 }
 
 # 新增子类的基础属性
 EXTRA_META: Dict[str, Tuple[str, str, str, List[str], int, int]] = {
     "休闲裤": ("休闲裤", "棉质斜纹", "合身", ["春", "秋", "冬"], 8, 26),
+    "针织开衫": ("针织开衫", "羊毛混纺", "合身", ["春", "秋", "冬"], 8, 22),
+    "真丝衬衫": ("真丝衬衫", "真丝/醋酸", "宽松", ["春", "夏", "秋"], 16, 28),
+    "高领毛衣": ("高领毛衣", "羊绒混纺", "合身", ["秋", "冬"], 0, 16),
+    "牛仔外套": ("牛仔外套", "水洗丹宁", "宽松", ["春", "秋"], 10, 24),
+    "冲锋衣": ("冲锋衣", "防泼水尼龙", "宽松", ["春", "秋", "冬"], 0, 20),
+    "西装裤": ("西装裤", "精纺羊毛混纺", "合身", ["春", "秋", "冬"], 8, 24),
+    "工装裤": ("工装裤", "纯棉斜纹", "宽松", ["春", "秋"], 8, 24),
+    "灯芯绒裤": ("灯芯绒裤", "棉质灯芯绒", "合身", ["秋", "冬"], 2, 18),
+    "运动裤": ("运动裤", "棉混纺", "宽松", ["春", "秋", "冬"], 5, 24),
+    "切尔西靴": ("切尔西靴", "头层牛皮", "合身", ["秋", "冬"], 0, 18),
+    "玛丽珍鞋": ("玛丽珍鞋", "漆皮/羊皮", "合身", ["春", "夏", "秋"], 12, 28),
+    "帆布鞋": ("帆布鞋", "帆布", "合身", ["春", "夏", "秋"], 12, 30),
+    "跑鞋": ("跑鞋", "网面透气", "合身", ["春", "夏", "秋", "冬"], 0, 28),
+    "老爹鞋": ("老爹鞋", "拼接皮革网布", "偏大", ["春", "秋", "冬"], 2, 24),
+    "马丁靴": ("马丁靴", "头层牛皮", "合身", ["秋", "冬"], 0, 16),
+    "长筒靴": ("长筒靴", "弹力绒/牛皮", "合身", ["秋", "冬"], -2, 14),
+    "雪纺衬衫": ("雪纺衬衫", "雪纺/人造丝", "宽松", ["春", "夏", "秋"], 18, 30),
+}
+
+# 按风格给标签，避免整批都是同一个调性
+STYLE_BY_SUB: Dict[str, List[str]] = {
+    "针织开衫": ["法式松弛", "温柔叠穿", "春秋外搭"],
+    "真丝衬衫": ["轻熟通勤", "高级光泽", "气质"],
+    "高领毛衣": ["极简智性", "秋冬内搭"],
+    "牛仔外套": ["复古街头", "中性廓形"],
+    "冲锋衣": ["户外机能", "城市通勤"],
+    "西装外套": ["正装通勤", "干练气场"],
+    "毛呢大衣": ["气质大衣", "通勤正式"],
+    "西装裤": ["正装通勤", "利落垂坠"],
+    "工装裤": ["工装街头", "多口袋机能"],
+    "灯芯绒裤": ["复古质感", "秋冬暖调"],
+    "运动裤": ["运动休闲", "束脚利落"],
+    "切尔西靴": ["英伦复古", "通勤"],
+    "玛丽珍鞋": ["法式复古", "甜美"],
+    "帆布鞋": ["青春休闲", "街头"],
+    "跑鞋": ["运动机能", "轻量"],
+    "老爹鞋": ["Y2K 复古", "增高显腿长"],
+    "马丁靴": ["摇滚复古", "秋冬飒气"],
+    "长筒靴": ["气场长靴", "秋冬氛围"],
+    "雪纺衬衫": ["法式轻熟", "柔雾通勤"],
 }
 
 TARGETS = {
-    "tops": 4,
+    "tops": 2,
     "outerwear": 2,
-    "bottoms": 7,
+    "bottoms": 2,
     "shoes": 8,
 }
 
-MAX_PER_KW = 8
+MAX_PER_KW = 3
+MAX_PER_SUB = 2
 POOL_PER_CAT = 420
 
 
@@ -149,6 +230,8 @@ def main() -> int:
 
     by_cat: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for c in cands:
+        if ONLY_KW and c.get("kw") not in ONLY_KW:
+            continue
         if c["cat"] in TARGETS and c.get("token") not in used:
             by_cat[c["cat"]].append(c)
 
@@ -161,15 +244,27 @@ def main() -> int:
                 with ThreadPoolExecutor(max_workers=8) as ex:
                     fetched = [r for r in ex.map(lambda x: fetch_one(client, x), pool) if r]
 
-                # 只保留白底/浅底候选
+                # 只保留白底/浅底候选，并在关键词之间轮转取样，保证风格多样
                 white_ok = [r for r in fetched if r["white"] >= 0.85]
-                white_ok.sort(key=lambda r: (-r["white"], -(r["w"] * r["h"])), )
+                groups: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+                for r in white_ok:
+                    groups[r["item"]["kw"]].append(r)
+                for g in groups.values():
+                    g.sort(key=lambda r: (-r["white"], -(r["w"] * r["h"])))
+                white_ok = []
+                kw_counts = {k: len(v) for k, v in groups.items()}
+                while any(groups.values()):
+                    for k in list(groups):
+                        if groups[k]:
+                            white_ok.append(groups[k].pop(0))
 
-                print(f"[{cat}] 候选 {len(by_cat[cat])}，下载 {len(fetched)}，白底 {len(white_ok)}", flush=True)
+                print(f"[{cat}] 候选 {len(by_cat[cat])}，下载 {len(fetched)}，白底 {len(white_ok)} "
+                      f"{kw_counts}", flush=True)
 
                 added = 0
                 skipped = 0
                 keywords_used: Dict[str, int] = defaultdict(int)
+                sub_used: Dict[str, int] = defaultdict(int)
 
                 for rec in white_ok:
                     if added >= target:
@@ -177,10 +272,13 @@ def main() -> int:
                     item = rec["item"]
                     if keywords_used[item["kw"]] >= MAX_PER_KW:
                         continue
+                    if sub_used[kw_meta(item["kw"])[0]] >= MAX_PER_SUB:
+                        continue
                     img = rec["img"].copy()
 
                     info = analyze(img)
-                    if info["person"] > 0.012:
+                    person_max = 0.03 if cat == "shoes" else 0.012
+                    if info["person"] > person_max:
                         skipped += 1
                         continue
                     shares = info["shares"]
@@ -197,7 +295,8 @@ def main() -> int:
                     cut_img = _run_u2netp_salient_matting(img) or img.convert("RGBA")
                     cut_img, main_share = clean_components(cut_img)
                     cov, fill, domc = cutout_stats(cut_img)
-                    if not (0.06 <= cov <= 0.68 and main_share >= 0.85 and not (fill >= 0.93 and domc >= 0.9)):
+                    cov_min = 0.035 if cat == "shoes" else 0.06
+                    if not (cov_min <= cov <= 0.68 and main_share >= 0.85 and not (fill >= 0.93 and domc >= 0.9)):
                         skipped += 1
                         continue
 
@@ -230,7 +329,7 @@ def main() -> int:
                             seasons=seasons,
                             temp_min=tmin,
                             temp_max=tmax,
-                            style_tags=CAT_STYLE[cat] + ["单品白底图"],
+                            style_tags=STYLE_BY_SUB.get(sub, CAT_STYLE[cat]) + ["单品白底图"],
                             occasions=CAT_OCCASIONS[cat],
                             ai_description=(
                                 f"淘宝白底单品图「{name}」，单件{colors['primary_color']}（{colors['color_temp']}）主调，"
@@ -244,6 +343,7 @@ def main() -> int:
                     db.commit()
                     imported_tokens.add(item["token"])
                     keywords_used[item["kw"]] += 1
+                    sub_used[sub] += 1
                     added += 1
                     total += 1
                     if added % 5 == 0:

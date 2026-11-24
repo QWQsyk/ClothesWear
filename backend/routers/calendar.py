@@ -5,7 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import CalendarLog, Garment, Outfit
+from ..models import CalendarLog, Garment, Outfit, OutfitFeedback
+from ..services.preferences import record_feedback
+from ..services.wardrobe_insights import diagnose
 from ..schemas import CalendarAssignRequest
 from .stylist import _hydrate_outfit
 
@@ -83,8 +85,43 @@ def get_calendar_and_insights(db: Session = Depends(get_db)) -> Dict[str, Any]:
             "most_worn": most_worn,
             "idle_garments": idle_garments,
             "category_counts": cat_counts,
+            "diagnosis": diagnose(all_garments),
         },
     }
+
+
+def _adjust_wear_counts(
+    db: Session, removed_ids: List[int], added_ids: List[int], wear_date: str
+) -> None:
+    """
+    Apply only the *difference* between the old and new outfit of a day, so
+    re-saving or swapping a day's outfit never double-counts.
+    """
+    removed, added = set(removed_ids) - set(added_ids), set(added_ids) - set(removed_ids)
+    touched = removed | added
+    if not touched:
+        return
+    garments = {g.id: g for g in db.query(Garment).filter(Garment.id.in_(touched)).all()}
+    for gid in removed:
+        if gid in garments:
+            garments[gid].wear_count = max(0, (garments[gid].wear_count or 0) - 1)
+    for gid in added:
+        if gid in garments:
+            garments[gid].wear_count = (garments[gid].wear_count or 0) + 1
+    db.flush()
+
+    # last_worn_date = latest remaining calendar day containing the garment
+    outfit_ids = {o.id: (o.garment_ids or []) for o in db.query(Outfit).all()}
+    latest: Dict[int, str] = {}
+    for log in db.query(CalendarLog).all():
+        for gid in outfit_ids.get(log.outfit_id, []):
+            if gid in touched and log.wear_date > latest.get(gid, ""):
+                latest[gid] = log.wear_date
+    for gid, g in garments.items():
+        if gid in latest:
+            g.last_worn_date = latest[gid]
+        elif gid in removed and g.last_worn_date == wear_date:
+            g.last_worn_date = None
 
 
 @router.post("")
@@ -96,31 +133,46 @@ def schedule_outfit_on_date(
     if not outfit:
         raise HTTPException(status_code=404, detail="未找到该穿搭方案")
 
+    old_ids: List[int] = []
     existing = db.query(CalendarLog).filter(CalendarLog.wear_date == req.wear_date).first()
+    is_new_choice = not existing or existing.outfit_id != req.outfit_id
+    if existing and existing.outfit_id != req.outfit_id:
+        _withdraw_lock(db, existing.outfit_id)
     if existing:
+        prev = db.query(Outfit).filter(Outfit.id == existing.outfit_id).first()
+        old_ids = list(prev.garment_ids or []) if prev else []
         existing.outfit_id = req.outfit_id
         existing.occasion = req.occasion or outfit.occasion
         existing.weather_summary = req.weather_summary or ""
         existing.note = req.note or existing.note
     else:
-        log = CalendarLog(
-            wear_date=req.wear_date,
-            outfit_id=req.outfit_id,
-            occasion=req.occasion or outfit.occasion,
-            weather_summary=req.weather_summary or "",
-            note=req.note or "",
+        db.add(
+            CalendarLog(
+                wear_date=req.wear_date,
+                outfit_id=req.outfit_id,
+                occasion=req.occasion or outfit.occasion,
+                weather_summary=req.weather_summary or "",
+                note=req.note or "",
+            )
         )
-        db.add(log)
-
-    # Increment wear_count and update last_worn_date for each garment in this outfit
-    for gid in outfit.garment_ids or []:
-        g = db.query(Garment).filter(Garment.id == gid).first()
-        if g:
-            g.wear_count = (g.wear_count or 0) + 1
-            g.last_worn_date = req.wear_date
-
+    db.flush()
+    _adjust_wear_counts(db, old_ids, list(outfit.garment_ids or []), req.wear_date)
+    outfit.is_saved = True  # scheduled outfits are always kept
+    if is_new_choice:
+        record_feedback(db, "lock", outfit.garment_ids or [], outfit.id)
     db.commit()
     return {"ok": True, "wear_date": req.wear_date, "outfit_id": req.outfit_id}
+
+
+def _withdraw_lock(db: Session, outfit_id: int) -> None:
+    row = (
+        db.query(OutfitFeedback)
+        .filter(OutfitFeedback.outfit_id == outfit_id, OutfitFeedback.signal == "lock")
+        .order_by(OutfitFeedback.id.desc())
+        .first()
+    )
+    if row:
+        db.delete(row)
 
 
 @router.delete("/{wear_date}")
@@ -128,6 +180,10 @@ def remove_calendar_log(wear_date: str, db: Session = Depends(get_db)):
     existing = db.query(CalendarLog).filter(CalendarLog.wear_date == wear_date).first()
     if not existing:
         raise HTTPException(status_code=404, detail="该日期暂无穿搭记录")
+    outfit = db.query(Outfit).filter(Outfit.id == existing.outfit_id).first()
+    _withdraw_lock(db, existing.outfit_id)
     db.delete(existing)
+    db.flush()
+    _adjust_wear_counts(db, list(outfit.garment_ids or []) if outfit else [], [], wear_date)
     db.commit()
     return {"ok": True}

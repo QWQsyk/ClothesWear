@@ -94,6 +94,8 @@ export default function UploadGarmentModal({
   const [error, setError] = useState("");
 
   const [items, setItems] = useState<SegmentedItemForm[]>([]);
+  const [duplicateNotice, setDuplicateNotice] = useState("");
+  const [progress, setProgress] = useState<{ done: number; total: number; name: string } | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,44 +109,71 @@ export default function UploadGarmentModal({
   const [numVariants, setNumVariants] = useState(1);
   const [previewing, setPreviewing] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [pickSource, setPickSource] = useState("");
   const pickImgRef = useRef<HTMLImageElement | null>(null);
 
   if (!isOpen) return null;
 
-  const handleFileSelect = async (file: File) => {
+  const analyzeOne = async (file: File, fileIdx: number, multi: boolean) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const resp = await fetch("/api/wardrobe/analyze", {
+      method: "POST",
+      body: formData,
+    });
+    if (!resp.ok) {
+      throw new Error(`「${file.name}」解析失败`);
+    }
+    const data = await resp.json();
+    const rawList: any[] = data.segmented_items?.length
+      ? data.segmented_items
+      : [data];
+    const hasPureOuter = rawList.some((it) => it.part_key === "outerwear_pure");
+    const mapped = rawList.map((it) => {
+      // if pure outerwear exists, uncheck the combined upper so it isn't saved twice
+      const form = toForm(it, data, !(hasPureOuter && it.part_key === "upper"));
+      if (multi) {
+        form.part_key = `${fileIdx}-${form.part_key}`;
+        form.part_label = `图${fileIdx + 1} · ${form.part_label}`;
+      }
+      return form;
+    });
+    const dup: string = data.duplicate_notice?.message
+      ? (multi ? `图${fileIdx + 1}：` : "") + data.duplicate_notice.message
+      : "";
+    return { mapped, dup };
+  };
+
+  const handleFiles = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith("image/")).slice(0, 20);
+    if (!images.length) return;
     setError("");
     setAnalyzing(true);
+    const multi = images.length > 1;
+    const all: SegmentedItemForm[] = [];
+    const dups: string[] = [];
+    const failed: string[] = [];
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const resp = await fetch("/api/wardrobe/analyze", {
-        method: "POST",
-        body: formData,
-      });
-      if (!resp.ok) {
-        throw new Error("图片解析失败，请重试");
+      for (let i = 0; i < images.length; i++) {
+        setProgress({ done: i, total: images.length, name: images[i].name });
+        try {
+          const { mapped, dup } = await analyzeOne(images[i], i, multi);
+          all.push(...mapped);
+          if (dup) dups.push(dup);
+        } catch (err: any) {
+          failed.push(err.message || images[i].name);
+        }
       }
-      const data = await resp.json();
-      const rawList: any[] = data.segmented_items?.length
-        ? data.segmented_items
-        : [data];
-
-      const hasPureOuter = rawList.some(
-        (it) => it.part_key === "outerwear_pure"
-      );
-
-      const mapped: SegmentedItemForm[] = rawList.map((it) =>
-        // if pure outerwear exists, uncheck the combined upper so it isn't saved twice
-        toForm(it, data, !(hasPureOuter && it.part_key === "upper"))
-      );
-
-      setItems(mapped);
-      setActiveIdx(0);
-      setStep("review");
-    } catch (err: any) {
-      setError(err.message || "上传分析出错");
+      if (failed.length) setError(failed.join("；") + "，其余照片已正常识别。");
+      if (all.length) {
+        setItems(all);
+        setDuplicateNotice(dups.join("\n"));
+        setActiveIdx(0);
+        setStep("review");
+      }
     } finally {
       setAnalyzing(false);
+      setProgress(null);
     }
   };
 
@@ -156,7 +185,10 @@ export default function UploadGarmentModal({
     );
   };
 
-  const sourceImage = items[0]?.original_image_path || "";
+  // point-click works on the photo the current item came from (batch uploads have
+  // several); it is pinned when the picker opens so switching items can't move it
+  const sourceImage =
+    pickSource || items[activeIdx]?.original_image_path || items[0]?.original_image_path || "";
 
   const resetPicker = () => {
     setPickPoints([]);
@@ -230,6 +262,7 @@ export default function UploadGarmentModal({
       setActiveIdx(items.length);
       resetPicker();
       setPickerOpen(false);
+      setPickSource("");
     } catch (err: any) {
       setError(err.message || "提取单品失败");
     } finally {
@@ -345,8 +378,8 @@ export default function UploadGarmentModal({
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
-                if (!analyzing && e.dataTransfer.files?.[0]) {
-                  handleFileSelect(e.dataTransfer.files[0]);
+                if (!analyzing && e.dataTransfer.files?.length) {
+                  handleFiles(Array.from(e.dataTransfer.files));
                 }
               }}
               className="border-2 border-dashed border-sand hover:border-terracotta/70 bg-stone/60 rounded-2xl p-12 text-center cursor-pointer transition flex flex-col items-center justify-center min-h-[300px]"
@@ -355,11 +388,13 @@ export default function UploadGarmentModal({
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
+                multiple
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files?.[0]) {
-                    handleFileSelect(e.target.files[0]);
+                  if (e.target.files?.length) {
+                    handleFiles(Array.from(e.target.files));
                   }
+                  e.target.value = "";
                 }}
               />
 
@@ -368,7 +403,9 @@ export default function UploadGarmentModal({
                   <Loader2 className="w-10 h-10 text-terracotta animate-spin" />
                   <div>
                     <p className="font-serif text-base text-charcoal">
-                      正在运行 SegFormer-B2 神经网络分割人像与全身单品...
+                      {progress && progress.total > 1
+                        ? `正在识别第 ${progress.done + 1}/${progress.total} 张：${progress.name}`
+                        : "正在分割照片里的单品..."}
                     </p>
                     <p className="text-xs text-warmgray mt-1">
                       自动剔除街景与人脸手部 · 拆分上衣/外套/裤装/鞋包 · 逐件提取真实色值
@@ -381,7 +418,7 @@ export default function UploadGarmentModal({
                     <Upload className="w-7 h-7 text-mocha" />
                   </div>
                   <p className="font-serif text-lg text-charcoal">
-                    点击或拖拽上传「单件衣物照」或「真人全身街拍穿搭照」
+                    点击或拖拽上传「单件衣物照」或「真人全身街拍穿搭照」（可一次选多张）
                   </p>
                   <p className="text-xs text-warmgray mt-2 max-w-lg leading-relaxed">
                     内置 18 类人体服饰语义分割神经网络（SegFormer-B2）：无论是单件平铺照，还是站在街头的真人全身穿搭照，系统都能自动剔除背景与人脸皮肤，并将你身上的【外套】、【上衣】、【裤子/裙装】自动拆成独立透明单品！
@@ -396,6 +433,11 @@ export default function UploadGarmentModal({
           ) : (
             activeItem && (
               <div className="space-y-6">
+                {duplicateNotice && (
+                  <div className="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 whitespace-pre-line">
+                    {duplicateNotice}
+                  </div>
+                )}
                 {/* Multi-Garment Split Selector Bar (when >1 items detected in photo) */}
                 {items.length > 1 && (
                   <div className="p-4 rounded-2xl bg-stone/80 border border-sand space-y-3">
@@ -477,6 +519,7 @@ export default function UploadGarmentModal({
                     type="button"
                     onClick={() => {
                       resetPicker();
+                      setPickSource(items[activeIdx]?.original_image_path || items[0]?.original_image_path || "");
                       setPickerOpen(true);
                     }}
                     className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-sand hover:border-terracotta/70 bg-white text-xs text-mocha transition"

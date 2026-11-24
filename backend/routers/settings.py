@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import io
 import uuid
-from typing import Any, Dict, List
+from typing import Optional, Any, Dict, List
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from PIL import Image, ImageOps
@@ -12,7 +12,7 @@ from ..database import IMAGES_DIR, get_db
 from ..models import AISettings, UserProfile
 from ..schemas import AISettingsSchema, UserProfileSchema
 from ..services.ai_engine import call_llm
-from ..services.weather import PRESET_CITIES, get_tomorrow_weather, search_city_coordinates
+from ..services.weather import get_weather_for_date, PRESET_CITIES, get_tomorrow_weather, search_city_coordinates
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -143,12 +143,17 @@ def delete_body_photo(photo_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/weather")
-async def get_profile_tomorrow_weather(db: Session = Depends(get_db)) -> Dict[str, Any]:
+async def get_profile_tomorrow_weather(
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Forecast for `date` (YYYY-MM-DD, up to 7 days ahead); defaults to tomorrow."""
     profile = db.query(UserProfile).first() or UserProfile()
-    return await get_tomorrow_weather(
+    return await get_weather_for_date(
         lat=profile.city_lat,
         lon=profile.city_lon,
         city_display=profile.city_display or "上海",
+        target_date=date,
     )
 
 
@@ -157,6 +162,32 @@ async def search_cities(q: str = Query("")) -> List[Dict[str, Any]]:
     if not q.strip():
         return PRESET_CITIES
     return await search_city_coordinates(q)
+
+
+_MASK = "••••"
+
+
+def _mask_key(key: str) -> str:
+    key = (key or "").strip()
+    if not key:
+        return ""
+    if len(key) <= 8:
+        return _MASK
+    return f"{key[:3]}{_MASK}{key[-4:]}"
+
+
+def _public_settings(settings: AISettings) -> Dict[str, Any]:
+    """Never send the full API key back to the browser."""
+    data = AISettingsSchema.model_validate(settings).model_dump()
+    data["openai_api_key"] = _mask_key(settings.openai_api_key)
+    return data
+
+
+def _resolve_key(incoming: Optional[str], stored: str) -> str:
+    """A masked value coming back from the form means "unchanged"."""
+    if incoming is not None and _MASK in incoming:
+        return stored or ""
+    return incoming or ""
 
 
 @router.get("/ai")
@@ -168,12 +199,12 @@ def get_ai_settings(db: Session = Depends(get_db)) -> Dict[str, Any]:
         db.commit()
         db.refresh(settings)
     return {
-        "settings": AISettingsSchema.model_validate(settings).model_dump(),
+        "settings": _public_settings(settings),
         "presets": OPENAI_PROVIDER_PRESETS,
     }
 
 
-@router.put("/ai", response_model=AISettingsSchema)
+@router.put("/ai")
 def update_ai_settings(
     payload: AISettingsSchema,
     db: Session = Depends(get_db),
@@ -184,12 +215,14 @@ def update_ai_settings(
         db.add(settings)
 
     data = payload.model_dump(exclude={"id"}, exclude_unset=True)
+    if "openai_api_key" in data:
+        data["openai_api_key"] = _resolve_key(data["openai_api_key"], settings.openai_api_key or "")
     for k, v in data.items():
         setattr(settings, k, v)
 
     db.commit()
     db.refresh(settings)
-    return settings
+    return _public_settings(settings)
 
 
 @router.get("/ollama/models")
@@ -215,8 +248,13 @@ async def list_ollama_models(
 @router.post("/ai/test")
 async def test_ai_connection(
     payload: AISettingsSchema,
+    db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     temp_settings = AISettings(**payload.model_dump(exclude={"id"}))
+    stored = db.query(AISettings).first()
+    temp_settings.openai_api_key = _resolve_key(
+        temp_settings.openai_api_key, (stored.openai_api_key if stored else "") or ""
+    )
     if temp_settings.active_provider == "cloud_openai" and not (temp_settings.openai_api_key or "").strip():
         return {
             "ok": False,

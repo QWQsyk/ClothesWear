@@ -109,3 +109,15 @@ class AISettings(Base):
     ollama_base_url = Column(String(300), default="http://localhost:11434")
     ollama_vision_model = Column(String(150), default="qwen2.5vl:7b")
     cooldown_days = Column(Integer, default=3)  # Avoid repeating items worn in last N days
+
+
+class OutfitFeedback(Base):
+    """User signals used to learn taste: like / dislike / lock (worn) / swap_in / swap_out."""
+
+    __tablename__ = "outfit_feedback"
+
+    id = Column(Integer, primary_key=True, index=True)
+    outfit_id = Column(Integer, index=True, nullable=True)
+    signal = Column(String(20), nullable=False)
+    garment_ids = Column(JSON, default=list)
+    created_at = Column(DateTime, default=datetime.utcnow)

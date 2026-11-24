@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -22,6 +23,50 @@ from ..services.image_proc import (
 )
 
 router = APIRouter(prefix="/api/wardrobe", tags=["wardrobe"])
+
+# path -> (mtime, sha1) so re-hashing existing originals is cheap
+_HASH_CACHE: Dict[str, Any] = {}
+
+
+def _file_sha1(path) -> Optional[str]:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = str(path)
+    cached = _HASH_CACHE.get(key)
+    if cached and cached[0] == st.st_mtime:
+        return cached[1]
+    digest = hashlib.sha1(path.read_bytes()).hexdigest()
+    _HASH_CACHE[key] = (st.st_mtime, digest)
+    return digest
+
+
+def _find_duplicate_upload(db: Session, new_original_rel: str) -> Optional[Dict[str, Any]]:
+    """
+    Uploads are normalised (EXIF-rotated, resized, re-encoded as PNG) the same
+    way every time, so the same photo produces byte-identical originals.
+    """
+    new_hash = _file_sha1(BASE_DIR / "data" / new_original_rel.lstrip("/"))
+    if not new_hash:
+        return None
+    matches = []
+    for g in db.query(Garment).all():
+        rel = g.original_image_path or ""
+        if rel == new_original_rel or not rel.startswith("/images/"):
+            continue
+        if _file_sha1(BASE_DIR / "data" / rel.lstrip("/")) == new_hash:
+            matches.append(g)
+    if not matches:
+        return None
+    return {
+        "garment_count": len(matches),
+        "garments": [{"id": g.id, "name": g.name, "category": g.category} for g in matches[:8]],
+        "message": f"这张照片之前上传过，衣橱里已有 {len(matches)} 件来自它的单品："
+        + "、".join(g.name for g in matches[:4])
+        + ("等" if len(matches) > 4 else "")
+        + "。可以只勾选还没入库的部分。",
+    }
 
 
 @router.get("", response_model=List[GarmentResponse])
@@ -115,6 +160,7 @@ async def analyze_upload(
         "cutout_image_path": primary["cutout_image_path"],
         "is_multi_garment": len(segmented_items) > 1,
         "segmented_items": segmented_items,
+        "duplicate_notice": _find_duplicate_upload(db, img_result["original_image_path"]),
         **primary,
     }
 
@@ -156,7 +202,7 @@ class SegmentRequest(BaseModel):
 def _check_segment_request(req: SegmentRequest) -> List[Dict[str, Any]]:
     if not sam_available():
         raise HTTPException(status_code=503, detail="点选分割模型未安装，请运行 python -m backend.download_models")
-    pts = [p.dict() for p in req.points][:24]
+    pts = [p.model_dump() for p in req.points][:24]
     if not any(p["label"] for p in pts):
         raise HTTPException(status_code=400, detail="请至少在衣物上点一个「选中」点")
     try:

@@ -9,6 +9,7 @@ import {
   Clock,
   ArrowUpRight,
   Layers,
+  Stethoscope,
 } from "lucide-react";
 import { CATEGORY_NAME_MAP, Outfit } from "@/types";
 
@@ -38,6 +39,7 @@ export default function CalendarInsightsView({
     most_worn: any[];
     idle_garments: any[];
     category_counts: Record<string, number>;
+    diagnosis?: { level: "warn" | "info"; title: string; detail: string }[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -110,6 +112,36 @@ export default function CalendarInsightsView({
                 件待唤醒单品
               </span>
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Wardrobe diagnosis */}
+      {insights?.diagnosis && insights.diagnosis.length > 0 && (
+        <div className="bg-white border border-sand rounded-3xl p-7">
+          <div className="flex items-center gap-3 border-b border-sand pb-4 mb-4">
+            <div className="w-10 h-10 rounded-full bg-stone border border-sand flex items-center justify-center">
+              <Stethoscope className="w-5 h-5 text-terracotta" />
+            </div>
+            <div>
+              <h3 className="font-serif text-lg text-charcoal">衣橱诊断</h3>
+              <p className="text-xs text-warmgray">缺什么、什么买多了、什么一直没穿</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {insights.diagnosis.map((d) => (
+              <div
+                key={d.title}
+                className={`px-4 py-3 rounded-2xl border text-xs leading-relaxed ${
+                  d.level === "warn"
+                    ? "bg-amber-50 border-amber-200 text-amber-900"
+                    : "bg-linen border-sand text-charcoal"
+                }`}
+              >
+                <p className="font-medium">{d.title}</p>
+                <p className="mt-1 opacity-80">{d.detail}</p>
+              </div>
+            ))}
           </div>
         </div>
       )}
