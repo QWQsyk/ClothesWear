@@ -51,15 +51,6 @@
   .col3{position:absolute;top:470px;width:460px}
   .col3 .t{font-family:var(--serif);font-size:48px;margin-bottom:22px}
   .col3 .d{font-size:26px;line-height:1.75;color:var(--warmgray)}
-  .wipe{position:absolute;top:-10%;left:-25%;width:150%;height:120%;z-index:45;transform:translateX(-130%) skewX(-14deg)}
-  #flash{position:absolute;inset:0;background:#fff;z-index:46;opacity:0;pointer-events:none}
-  #sT{background:var(--charcoal);color:var(--linen)}
-  #sT .label{color:#a59f94}
-  #sT .pill{background:transparent;border-color:rgba(250,248,245,.5);color:var(--linen);font-size:22px;padding:10px 22px}
-  .tframe{position:absolute;overflow:hidden;border-radius:4px;background:#ddd}
-  .tframe img, .tframe .strip{position:absolute;left:0;top:0;width:540px;height:720px}
-  .strip{background-size:540px 720px;background-repeat:no-repeat}
-  .fan{position:absolute;width:276px;height:368px;object-fit:cover;border-radius:4px;box-shadow:0 30px 60px rgba(0,0,0,.45)}
 </style>
 </head>
 <body>
@@ -68,17 +59,9 @@
   <div id="brand">ATELIER · CLOTHESWEAR</div>
   <div id="chap"></div>
   <div id="prog"></div>
-  <div class="wipe" id="wipeA" style="background:var(--terra)"></div>
-  <div class="wipe" id="wipeB" style="background:var(--charcoal)"></div>
-  <div id="flash"></div>
 
   <!-- S1 opening -->
   <section class="scene" id="s1">
-    <div class="abs" id="s1cold" style="inset:0;background:var(--charcoal);z-index:3">
-      <div id="s1coldimgs"></div>
-      <div class="abs serif" id="s1coldn" style="left:150px;bottom:120px;color:var(--linen);font-size:40px;font-style:italic"></div>
-      <div class="abs" style="right:150px;bottom:130px;color:#a59f94;font-size:20px;letter-spacing:.4em">YOUR WARDROBE, REIMAGINED</div>
-    </div>
     <div class="abs" id="s1line" style="left:260px;top:560px;height:1px;background:var(--charcoal)"></div>
     <div class="abs serif" id="s1title" style="left:0;right:0;top:380px;text-align:center;font-size:190px;letter-spacing:.32em;padding-left:.32em">ATELIER</div>
     <div class="abs" id="s1sub" style="left:0;right:0;top:610px;text-align:center;font-size:34px;letter-spacing:.5em;color:var(--warmgray)">CLOTHESWEAR</div>
@@ -94,20 +77,20 @@
 
   <!-- S3 intake -->
   <section class="scene" id="s3">
-    <div class="abs" style="left:150px;top:250px">
+    <div class="abs" style="left:150px;top:200px">
       <div class="num" id="s3num">01</div>
       <div class="label" style="margin:20px 0 34px">Smart Intake · 智能入库</div>
       <div class="h1" id="s3h">拍一张，<br>就入库。</div>
       <div class="body" id="s3b" style="margin-top:30px">自动抠出透明底，<br>识别品类、材质、色调与适宜温区。</div>
     </div>
-    <div class="abs card" id="s3card" style="left:860px;top:230px;width:500px;height:600px;overflow:hidden">
+    <div class="abs card" id="s3card" style="left:880px;top:180px;width:480px;height:600px;overflow:hidden">
       <img id="s3orig" src="assets/orig_coat.png" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
       <div id="s3cutwrap" style="position:absolute;inset:0;background:var(--stone)">
         <img src="assets/taobao_bf73deea3d_cut.png" style="position:absolute;left:30px;top:30px;width:420px;height:540px;object-fit:contain;filter:drop-shadow(0 14px 20px rgba(40,30,20,.18))">
       </div>
       <div id="s3scan" style="position:absolute;left:0;right:0;height:3px;background:var(--terra);box-shadow:0 0 30px 6px rgba(184,125,91,.55)"></div>
     </div>
-    <div class="abs" id="s3tags" style="left:1420px;top:250px;width:380px">
+    <div class="abs" id="s3tags" style="left:1420px;top:200px;width:380px">
       <div class="tag" style="width:380px"><b>品类</b>外套 · 大衣</div>
       <div class="tag" style="width:380px"><b>材质</b>羊毛呢</div>
       <div class="tag" style="width:380px"><b>色温</b>暖调</div>
@@ -125,7 +108,7 @@
   <section class="scene" id="s4">
     <div class="abs" style="left:150px;top:150px">
       <div class="label">02 · Tomorrow's Look · 明日穿搭</div>
-      <div class="h1" id="s4h" style="margin-top:26px;font-size:64px">明天 8°C，<br>AI 替你搭好了。</div>
+      <div class="h1" id="s4h" style="margin-top:26px;font-size:72px">明天 8°C，<br>AI 已经替你搭好了。</div>
     </div>
     <div class="abs card" id="s4wx" style="left:150px;top:470px;width:520px;padding:36px 40px">
       <div class="label" style="font-size:18px">明天 · 多云</div>
@@ -153,27 +136,6 @@
     <div class="abs" id="s5chat" style="left:1000px;top:200px;width:780px;height:740px"></div>
   </section>
 
-  <!-- ST try-on -->
-  <section class="scene" id="sT">
-    <div class="abs" style="left:150px;top:170px;width:720px">
-      <div class="label" id="tLabel">04 · AI Virtual Try-On · AI 试穿</div>
-      <div class="h1" id="tH" style="margin-top:26px;font-size:88px">不用换，<br>先看上身。</div>
-      <div class="body" id="tB" style="margin-top:30px;color:#c9c3b8">选好搭配，一键生成上身效果。<br>可以用自己的全身照，也可以用虚拟模特。</div>
-      <div id="tPills" style="margin-top:44px"><span class="pill">Seedream</span><span class="pill">Qwen Image</span><span class="pill">Gemini</span></div>
-    </div>
-    <div id="tGs"></div>
-    <div class="tframe" id="tFrame" style="left:1000px;top:150px;width:540px;height:720px">
-      <img id="tBase" src="assets/tryon/base.jpg">
-      <img id="tHero" src="assets/tryon/hero.jpg">
-      <div id="tStrips"></div>
-      <div id="tMont"></div>
-      <div id="tScan" style="position:absolute;left:0;right:0;height:4px;background:#fff;box-shadow:0 0 40px 10px rgba(184,125,91,.9)"></div>
-      <div class="abs serif" id="tLook" style="right:20px;top:16px;color:var(--charcoal);font-size:26px;font-style:italic"></div>
-    </div>
-    <div class="abs" id="tCap" style="left:1000px;top:892px;width:900px;font-size:24px;letter-spacing:.2em;color:#c9c3b8"></div>
-    <div id="tFan"></div>
-  </section>
-
   <!-- S6 lookbook -->
   <section class="scene" id="s6">
     <div class="abs serif" id="s6big" style="left:0;right:0;top:120px;text-align:center;font-size:300px;letter-spacing:.06em;color:var(--sand)">LOOKBOOK</div>
@@ -181,7 +143,7 @@
     <svg id="s6cursor" class="abs" width="44" height="44" viewBox="0 0 24 24" style="z-index:5"><path d="M4 2l16 9-7 2-3 7z" fill="#1C1B19" stroke="#FAF8F5" stroke-width="1.2"/></svg>
     <div class="abs" id="s6sel" style="border:1.5px dashed var(--terra);z-index:4"></div>
     <div class="abs" style="left:150px;bottom:110px">
-      <div class="label">05 · Lookbook Canvas · 拼贴画布</div>
+      <div class="label">04 · Lookbook Canvas · 拼贴画布</div>
       <div class="serif" id="s6cap" style="font-size:56px;margin-top:16px">拖拽、缩放、旋转——一键合成画报。</div>
     </div>
     <div class="abs serif" id="s6vol" style="right:150px;bottom:110px;text-align:right;font-size:30px;font-style:italic;color:var(--warmgray)">No. 12 · Autumn / Winter</div>
@@ -190,7 +152,7 @@
   <!-- S7 calendar -->
   <section class="scene" id="s7">
     <div class="abs" style="left:150px;top:150px">
-      <div class="label">06 · Calendar & Revival · 日历与唤醒</div>
+      <div class="label">05 · Calendar & Revival · 日历与唤醒</div>
       <div class="h1" style="margin-top:26px;font-size:64px">穿过的都记得，<br>落灰的也不会忘。</div>
     </div>
     <div class="abs" id="s7cal" style="left:150px;top:430px;width:840px;height:560px"></div>
@@ -200,7 +162,7 @@
   <!-- S8 privacy & ai -->
   <section class="scene" id="s8">
     <div class="abs" style="left:150px;top:160px">
-      <div class="label">07 · Yours, Locally · 数据在你手里</div>
+      <div class="label">06 · Yours, Locally · 数据在你手里</div>
       <div class="h1" style="margin-top:26px;font-size:72px">你的衣橱，只属于你。</div>
     </div>
     <div class="col3" style="left:150px"><div class="t">本地运行</div><div class="d">一行命令启动，<br>照片与数据都在自己电脑上。<br>也可 Docker 部署到服务器。</div></div>
@@ -223,14 +185,10 @@
   </section>
 </div>
 
-<div id="ctl"><button id="play">⏸</button><input id="scrub" type="range" min="0" max="59.6" step="0.01" value="0"><span id="tc">0.00</span></div>
+<div id="ctl"><button id="play">⏸</button><input id="scrub" type="range" min="0" max="50" step="0.01" value="0"><span id="tc">0.00</span></div>
 
 <script>
-const DUR = 59.6;
-// beat grid shared with soundtrack.py: beat 7 at the 4.6s cut, beat 83 at the 55.6s ending
-const BEAT = 51 / 76, T0 = 4.6 - 7 * BEAT, bt = b => T0 + b * BEAT;
-const REV = bt(52);           // try-on reveal hit
-const MONT0 = bt(54), MONT1 = bt(58);
+const DUR = 50;
 const A = n => `assets/${n}_cut.png`;
 const G = {
   coatBlack:A('taobao_689066b416'), trench:A('taobao_c24a084684'), coatBrown:A('taobao_bf73deea3d'),
@@ -281,38 +239,21 @@ function typed(el, text, t, a, cps=18){ const n = Math.floor(clamp((t-a)*cps, 0,
 const scenes = [
   {id:'s1', a:0,    b:4.6,  chap:''},
   {id:'s2', a:4.6,  b:9.2,  chap:''},
-  {id:'s3', a:9.2,  b:16,   chap:'01 / 07'},
-  {id:'s4', a:16,   b:23.6, chap:'02 / 07'},
-  {id:'s5', a:23.6, b:31,   chap:'03 / 07'},
-  {id:'sT', a:31,   b:40.2, chap:'04 / 07'},
-  {id:'s6', a:40.2, b:45.8, chap:'05 / 07', shift:9.2},
-  {id:'s7', a:45.8, b:51.2, chap:'06 / 07', shift:9.2},
-  {id:'s8', a:51.2, b:55.6, chap:'07 / 07', shift:9.2},
-  {id:'s9', a:55.6, b:59.6, chap:'',        shift:9.2},
+  {id:'s3', a:9.2,  b:16,   chap:'01 / 06'},
+  {id:'s4', a:16,   b:23.6, chap:'02 / 06'},
+  {id:'s5', a:23.6, b:31,   chap:'03 / 06'},
+  {id:'s6', a:31,   b:36.6, chap:'04 / 06'},
+  {id:'s7', a:36.6, b:42,   chap:'05 / 06'},
+  {id:'s8', a:42,   b:46.4, chap:'06 / 06'},
+  {id:'s9', a:46.4, b:50,   chap:''},
 ];
-const CUTS = scenes.slice(1).map(s => s.a);
-
-// cold open
-const coldSrc = [G.coatBlack, G.knit, G.down, G.bag, G.trench, G.samba];
-const coldImgs = coldSrc.map(src => img(src, $('s1coldimgs'), 520, 620));
-// try-on
-const tGdef = [[G.trench, 760, 170], [A('taobao_52473eb6c1'), 760, 500], [G.bag, 1580, 200], [G.samba, 1580, 520]];
-const tGs = tGdef.map(([src, x, y]) => ({el: img(src, $('tGs'), 200, 240), x, y}));
-const strips = [...Array(8)].map((_, i) => {
-  const d = document.createElement('div'); d.className = 'strip';
-  d.style.backgroundImage = 'url(assets/tryon/hero.jpg)'; d.style.top = (i*90)+'px'; d.style.height = '90px';
-  d.style.backgroundPosition = `0 ${-i*90}px`; $('tStrips').appendChild(d); return d;
-});
-const montSrc = [0,1,2,3,4,5,6,7].map(i => `assets/tryon/m${i}.jpg`);
-const montImgs = montSrc.map(src => { const i = document.createElement('img'); i.src = src; $('tMont').appendChild(i); return i; });
-const fanSrc = ['m8','m9','hero','m10','m11'].map(n => `assets/tryon/${n}.jpg`);
-const fans = fanSrc.map(src => { const i = document.createElement('img'); i.src = src; i.className = 'fan'; $('tFan').appendChild(i); return i; });
+const FADE = .45;
 
 // S1
 const s1chars = splitChars($('s1title'));
 // S2 pile
 const pileSrc = [G.coatBlack,G.trench,G.knit,G.jeans,G.boots,G.bag,G.down,G.slip,G.skirt,G.shirt,G.loafer,G.cardi,G.navyKnit,G.wide];
-const pilePos = [[120,120,-12],[1480,90,10],[360,700,8],[1600,620,-8],[180,430,14],[1250,780,-6],[700,60,-4],[1060,40,9],[1350,380,6],[560,760,-10],[880,860,12],[60,760,-14],[1700,330,4],[1120,770,-7]];
+const pilePos = [[120,120,-12],[1480,90,10],[360,700,8],[1600,620,-8],[180,430,14],[1250,780,-6],[700,60,-4],[1060,40,9],[1350,380,6],[520,330,-10],[880,820,12],[60,760,-14],[1700,330,4],[960,560,-7]];
 const pile = pileSrc.map(s => img(s, $('s2pile'), 260, 300));
 const s2chars = splitChars($('s2q'));
 // S4 board
@@ -324,9 +265,9 @@ const s4rules = [...$('s4rules').querySelectorAll('.rule')];
 const s4noteTxt = '“驼色风衣叠在燕麦羊绒毛衣外，同属暖调大地色；阔腿裤拉长下身比例。早晚穿外套，午后脱下也成立。”';
 // S5 board
 const s5 = {
-  coat:  img(G.trench, $('s5board'), 290, 400), down: img(G.down, $('s5board'), 290, 400),
-  knit:  img(G.knit, $('s5board'), 230, 250), wide: img(G.wide, $('s5board'), 210, 400),
-  boots: img(G.boots, $('s5board'), 200, 180), samba: img(G.samba, $('s5board'), 220, 180),
+  coat:  img(G.trench, $('s5board'), 240, 330), down: img(G.down, $('s5board'), 240, 330),
+  knit:  img(G.knit, $('s5board'), 200, 230), wide: img(G.wide, $('s5board'), 180, 300),
+  boots: img(G.boots, $('s5board'), 170, 160), samba: img(G.samba, $('s5board'), 190, 160),
 };
 const chat = [
   {me:true, txt:'换双运动鞋', at:24.4},
@@ -379,44 +320,26 @@ function render(t){
   $('prog').style.width = (1848 * t/DUR) + 'px';
   const cur = scenes.find(s => t >= s.a && t < s.b) || scenes[scenes.length-1];
   $('chap').textContent = cur.chap;
-  const chromeO = t < 4.2 ? P(t, 2.6, 3.6) : (t > 55.6 ? 1 - P(t, 55.6, 56.2) : 1);
-  // skewed colour-bar wipes covering every cut
-  const c = CUTS.reduce((best, x) => Math.abs(x - t) < Math.abs(best - t) ? x : best, -99);
-  [['wipeA', 0], ['wipeB', .05]].forEach(([id, lag]) => {
-    const k = t - c - lag;
-    const x = k < 0 ? -130 * (1 - eio(P(k, -.34, -.06))) : 130 * eio(P(k, .02, .3));
-    $(id).style.transform = `translateX(${x}%) skewX(-14deg)`;
-    $(id).style.display = Math.abs(k) < .4 ? 'block' : 'none';
-  });
-  // global flash: try-on reveal + montage cuts
-  let fl = 0.85 * (1 - eo(P(t, REV, REV + .45))) * (t >= REV ? 1 : 0);
-  if (t >= MONT0 && t < MONT1){ const ph = ((t - MONT0) % (BEAT/2)) / (BEAT/2); fl = Math.max(fl, .22 * (1 - eo(clamp(ph*4)))); }
-  $('flash').style.opacity = fl;
+  const chromeO = t < 4.2 ? P(t, 2.6, 3.6) : (t > 46.4 ? 1 - P(t, 46.4, 47) : 1);
   ['brand','chap','frame'].forEach(id => $(id).style.opacity = chromeO);
 
   for (const s of scenes){
     const el = $(s.id);
-    const vis = t >= s.a && (t < s.b || s.b === DUR);
+    const vis = t >= s.a - .001 && t <= s.b + .001;
     el.style.display = vis ? 'block' : 'none';
     if (!vis) continue;
-    el.style.opacity = 1;
-    if (s.id !== 's1') el.style.transform = `scale(${1 + .035 * P(t, s.a, s.b)})`;
-    if (s.id==='s4'||s.id==='s7') el.style.background = 'var(--stone)';
-    R[s.id](t - (s.shift || 0), s);
+    const fin = s.a === 0 ? 1 : P(t, s.a, s.a+FADE), fout = s.b === DUR ? 1 : 1 - P(t, s.b-FADE, s.b);
+    el.style.opacity = Math.min(fin, fout);
+    el.style.background = (s.id==='s4'||s.id==='s7') ? 'var(--stone)' : 'transparent';
+    R[s.id](t, s);
   }
 }
 
 const R = {
   s1(t){
-    const ci = Math.min(5, Math.floor(t / .2));
-    coldImgs.forEach((im, i) => { const k = eo(P(t, i*.2, i*.2 + .14)); place(im, i === ci ? 1 : 0, 700, 230, 1.18 - .18*k, (i%2 ? 4 : -4)*(1-k)); });
-    $('s1coldn').textContent = 'N° 0' + (ci + 1);
-    const up = eio(P(t, 1.2, 1.55));
-    $('s1cold').style.transform = `translateY(${-up*100}%)`;
-    $('s1cold').style.display = up >= 1 ? 'none' : 'block';
-    $('s1line').style.width = (1400*eio(P(t,1.35,2.5)))+'px';
-    charsIn(s1chars, t, 1.45, .07, .8, 90);
-    rise($('s1sub'), t, 2.4); rise($('s1sub2'), t, 2.75);
+    $('s1line').style.width = (1400*eio(P(t,.2,1.6)))+'px';
+    charsIn(s1chars, t, .5, .1, 1.0, 70);
+    rise($('s1sub'), t, 1.6); rise($('s1sub2'), t, 2.0);
     const z = 1 + .04*P(t,0,4.6); $('s1').style.transform = `scale(${z})`;
   },
   s2(t){
@@ -458,71 +381,17 @@ const R = {
     const bk = eo(P(t, 23.8, 24.4)); tf($('s5board'), bk, 0, (1-bk)*30);
     // layout base positions inside board
     const swapS = eio(P(t, 25.6, 26.3)), swapC = eio(P(t, 28.6, 29.3));
-    place(s5.coat,  1-swapC, 20, 50 - swapC*40, 1-.1*swapC, -swapC*8);
-    place(s5.down,  swapC, 20, 50 + (1-swapC)*40, .9+.1*swapC, (1-swapC)*8);
-    place(s5.knit,  1, 310, 30);
-    place(s5.wide,  1, 540, 60);
-    place(s5.boots, 1-swapS, 325, 300 - swapS*40, 1, -swapS*10);
-    place(s5.samba, swapS, 315, 300 + (1-swapS)*40, 1, (1-swapS)*10);
+    place(s5.coat,  1-swapC, 40, 60 - swapC*40, 1-.1*swapC, -swapC*8);
+    place(s5.down,  swapC, 40, 60 + (1-swapC)*40, .9+.1*swapC, (1-swapC)*8);
+    place(s5.knit,  1, 300, 50);
+    place(s5.wide,  1, 530, 120);
+    place(s5.boots, 1-swapS, 300, 310 - swapS*40, 1, -swapS*10);
+    place(s5.samba, swapS, 295, 310 + (1-swapS)*40, 1, (1-swapS)*10);
     // highlight ring on swapped item
     const ringS = Math.sin(Math.PI*P(t,25.6,26.8)), ringC = Math.sin(Math.PI*P(t,28.6,29.8));
     s5.samba.style.filter = `drop-shadow(0 0 ${ringS*22}px rgba(184,125,91,${ringS*.9})) drop-shadow(0 18px 24px rgba(40,30,20,.16))`;
     s5.down.style.filter = `drop-shadow(0 0 ${ringC*22}px rgba(184,125,91,${ringC*.9})) drop-shadow(0 18px 24px rgba(40,30,20,.16))`;
     chat.forEach(c => { const k = eback(P(t, c.at, c.at+.5)); c.el.style.opacity = clamp(k*2); c.el.style.transform = `translateY(${(1-k)*30}px) scale(${.9+.1*k})`; c.el.style.transformOrigin = c.me ? 'right bottom' : 'left bottom'; });
-  },
-  sT(t){
-    const u = t - 31;
-    rise($('tLabel'), u, .35); rise($('tH'), u, .5, .9, 60); rise($('tB'), u, .8, .9);
-    [...$('tPills').children].forEach((el, i) => { const k = eback(P(u, 1.3 + i*.12, 1.8 + i*.12)); el.style.opacity = clamp(k*2); el.style.transform = `scale(${.6 + .4*k})`; el.style.display='inline-block'; });
-    // frame + fan exit
-    const fk = eo(P(u, .4, 1.1)), fanK = eio(P(t, MONT1, MONT1 + .5));
-    const punch = t >= REV ? .06 * (1 - eo(P(t, REV, REV + .5))) : 0;
-    tf($('tFrame'), fk * (1 - fanK), 0, (1-fk)*60, .94 + .06*fk + punch - .25*fanK);
-    // garments orbit then dive into the model
-    const cx = 1000 + 270 - 100, cy = 150 + 330 - 120;
-    tGs.forEach((g, i) => {
-      const k = eback(P(u, 1.1 + i*.15, 1.7 + i*.15));
-      const f = eio(P(t, REV - 1.7 + i*.09, REV - .9 + i*.09));
-      const bob = Math.sin(t*2.2 + i*1.7) * 10;
-      place(g.el, clamp(k*1.5) * (1 - f), lerp(g.x, cx, f), lerp(g.y + bob, cy, f), (.85 + .15*k) * (1 - .8*f), (1-f) * (i%2 ? 6 : -6) + f*180*(i%2 ? 1 : -1));
-    });
-    // generation scan with glitch
-    const sc = eio(P(t, REV - .85, REV)), yy = sc * 720;
-    $('tHero').style.clipPath = `inset(0 0 ${720 - yy}px 0)`;
-    $('tScan').style.top = (yy - 2) + 'px';
-    $('tScan').style.opacity = sc > 0 && sc < 1 ? 1 : 0;
-    const gAmp = 28 * (t > REV - .85 && t < REV ? 1 - P(t, REV - .15, REV) : 0);
-    strips.forEach((d, i) => {
-      const j = Math.sin(t*97 + i*13.1) * Math.sin(t*31 + i*3.7);
-      const near = Math.abs(i*90 + 45 - yy) < 150;      // only glitch the rows around the scan line
-      d.style.opacity = gAmp > 0 && near && i*90 < yy ? .9 : 0;
-      d.style.transform = `translateX(${j * gAmp}px)`;
-      d.style.filter = i % 2 ? 'contrast(1.3) saturate(1.4)' : 'brightness(1.25) contrast(1.1)';
-    });
-    // beat-synced montage
-    const mi = t >= MONT0 && t < MONT1 ? Math.floor((t - MONT0) / (BEAT/2)) : -1;
-    montImgs.forEach((im, i) => {
-      const ph = ((t - MONT0) % (BEAT/2)) / (BEAT/2);
-      im.style.opacity = i === mi ? 1 : 0;
-      im.style.transform = `scale(${1.08 - .08*eo(clamp(ph*2.5))})`;
-    });
-    $('tLook').textContent = mi >= 0 ? `Look ${String(mi + 2).padStart(2, '0')}` : (t >= REV ? 'Look 01' : '');
-    const cap = $('tCap');
-    if (t < REV + .2) cap.textContent = '';
-    else if (t < MONT0) cap.textContent = '驼色风衣 · 白衬衫 · 月牙包 · 德训鞋';
-    else if (t < MONT1) cap.textContent = '批量生成中 · 整周穿搭逐套上身';
-    else cap.textContent = '一键批量试穿，一周穿搭，一次看完。';
-    const capK = t < MONT1 ? eo(P(t, REV + .2, REV + .8)) : eo(P(t, MONT1 + .5, MONT1 + 1));
-    tf(cap, capK, (1-capK)*30, 0);
-    if (t >= MONT1){ cap.style.left = '860px'; cap.style.top = '700px'; cap.style.fontSize = '30px'; cap.style.color = 'var(--linen)'; }
-    else { cap.style.left = '1000px'; cap.style.top = '892px'; cap.style.fontSize = '24px'; cap.style.color = '#c9c3b8'; }
-    // fan out
-    fans.forEach((im, i) => {
-      const k = eback(P(t, MONT1 + .1 + i*.09, MONT1 + .7 + i*.09));
-      const x = lerp(1130, 880 + i*188, k), y = lerp(330, 230 + Math.abs(i - 2)*34, k);
-      im.style.opacity = clamp(k*3); im.style.zIndex = i === 2 ? 3 : (i === 1 || i === 3 ? 2 : 1);
-      im.style.transform = `translate(${x}px,${y}px) rotate(${(i - 2)*6*k}deg) scale(${(.7 + .3*k) * (i === 2 ? 1.08 : 1)})`;
-    });
   },
   s6(t){
     const bigK = eo(P(t, 31.1, 32.2)); tf($('s6big'), bigK, 0, (1-bigK)*30, 1 + (1-bigK)*.05);
