@@ -21,20 +21,97 @@
 6. **双模 AI 驱动自由切换**：
    - 在界面中自由切换 **通用 OpenAI 兼容接口**（预置硅基流动 SiliconFlow、阿里云百炼 Qwen-VL、OpenRouter、OpenAI 官方）与 **本地 Ollama 模型**；未配置 Key 时自带「本地审美规则引擎」保底运行。
 
-## 快速启动
+## 本地部署
+
+### 环境要求
+
+| 依赖 | 版本 |
+|---|---|
+| Python | 3.9+（推荐 3.11，与 Docker 镜像一致） |
+| Node.js | 18+（含 npm） |
+| 磁盘 | 约 1 GB（ONNX 分割模型） |
+
+macOS / Linux 均可；Windows 建议用 WSL2。
+
+### 1. 克隆仓库
 
 ```bash
-chmod +x start.sh
+git clone <仓库地址> ClothesWear
+cd ClothesWear
+```
+
+### 2. 安装后端依赖
+
+```bash
+python3 -m venv .venv
+./.venv/bin/pip install -r backend/requirements.txt
+```
+
+### 3. 下载抠图 / 分割模型
+
+模型不随仓库分发，首次运行前下载到 `data/models/`（默认走 hf-mirror.com，失败自动回退 huggingface.co）：
+
+```bash
+./.venv/bin/python -m backend.download_models
+```
+
+不下载也能启动，但上传衣物时的自动抠图、品类识别会退化或不可用。
+
+### 4. 安装前端依赖
+
+```bash
+cd frontend && npm install && cd ..
+```
+
+### 5. 启动
+
+一键启动（后端 + 前端）：
+
+```bash
 ./start.sh
 ```
 
-或者分步启动：
-- **后端**：`./.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000`
-- **前端**：`cd frontend && npm run dev`（访问 `http://localhost:3000`）
+或分别启动：
+
+```bash
+./.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+```bash
+cd frontend && npm run dev
+```
+
+浏览器打开 <http://localhost:3000>。前端通过 Next.js rewrites 把 `/api/*`、`/images/*` 转发到 `http://127.0.0.1:8000`（可用环境变量 `BACKEND_ORIGIN` 修改）。
+
+### 6. 首次使用
+
+1. **注册第一个账号**——它自动成为管理员。
+2. 进入「设置」页，填写你自己的 AI 服务 API Key（SiliconFlow / 阿里云百炼 / OpenRouter / OpenAI 等 OpenAI 兼容接口，或本地 Ollama）。不填也能用，会走内置的本地规则引擎。
+3. 如需虚拟试穿，在设置页「试穿」卡片里配置试穿服务的 Key。
+
+> **关于 API Key 安全**：仓库里不包含任何真实 Key。你在界面里填的 Key 加密后存进本地 `data/wardrobe.db`，密钥在 `data/secret.key`（或环境变量 `CW_SECRET_KEY`）。整个 `data/` 目录和 `.env` 都在 `.gitignore` 中，不会被提交。
+
+### 运行测试
+
+```bash
+./.venv/bin/pip install -r backend/requirements-dev.txt
+./.venv/bin/python -m pytest tests
+```
+
+### 数据存放位置
+
+所有本地数据都在 `data/`（自动创建，已被 git 忽略）：
+
+| 路径 | 内容 |
+|---|---|
+| `data/wardrobe.db` | SQLite 数据库（账号、衣橱、搭配、日历、加密后的 API Key） |
+| `data/images/` | 上传的原图、抠图、缩略图 |
+| `data/models/` | ONNX 模型 |
+| `data/secret.key` | 加密 API Key 用的密钥（未设置 `CW_SECRET_KEY` 时自动生成） |
 
 ## 部署到服务器
 
-见 [DEPLOY.md](DEPLOY.md)：Docker Compose + Caddy 自动 HTTPS。
+见 [DEPLOY.md](DEPLOY.md)：Docker Compose + Caddy 自动 HTTPS。复制 `.env.example` 为 `.env` 填写配置即可，`.env` 不会被提交。
 
 ## 多用户与账号
 

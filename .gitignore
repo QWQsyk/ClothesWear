@@ -20,3 +20,11 @@ data/
 
 # Server secrets
 .env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Promo working files (try-on renders may contain personal photos; large video)
+promo/assets/tryon/
+promo/*.mp4
