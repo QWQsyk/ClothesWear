@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import Base, SessionLocal, engine, get_db
-from .auth import require_admin, require_user, system_scope
+from .auth import ensure_local_user, local_mode, require_admin, require_user, seed_keys_from_env, system_scope
 from .models import User
 from .services.image_access import THUMB_WIDTH, can_view, resolve, thumbnail
 from .routers import admin, auth, calendar, keys, rating, settings, stylist, tryon, wardrobe
@@ -26,6 +26,8 @@ async def lifespan(app: FastAPI):
     try:
         with system_scope():
             ensure_default_records(db, force_reseed_demo=False)
+        if local_mode():
+            seed_keys_from_env(db, ensure_local_user(db))
     finally:
         db.close()
     yield

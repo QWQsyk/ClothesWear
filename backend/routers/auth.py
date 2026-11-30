@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..auth import (COOKIE, SESSION_DAYS, cookie_secure, create_session, drop_session, hash_password,
-                    drop_user_sessions, require_user, system_scope, user_from_token, verify_password)
+                    drop_user_sessions, local_mode, require_user, system_scope, user_from_token, verify_password)
 from ..database import get_db
 from ..migrations import claim_unowned_rows
 from ..models import User
@@ -37,6 +37,11 @@ def _set_cookie(resp: Response, token: str) -> None:
                     secure=cookie_secure(), path="/")
 
 
+def _not_in_local_mode() -> None:
+    if local_mode():
+        raise HTTPException(status_code=400, detail="本地模式不需要注册或登录")
+
+
 @router.get("/status")
 def auth_status(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Public: lets the login screen say whether this is first-run setup and if an invite is needed."""
@@ -45,12 +50,14 @@ def auth_status(db: Session = Depends(get_db)) -> Dict[str, Any]:
         "has_users": has_users,
         "registration_open": os.getenv("CW_ALLOW_REGISTRATION", "1") == "1" or not has_users,
         "invite_required": bool(os.getenv("CW_INVITE_CODE")) and has_users,
+        "local_mode": local_mode(),
     }
 
 
 @router.post("/register")
 def register(body: Credentials, request: Request, response: Response,
              db: Session = Depends(get_db)) -> Dict[str, Any]:
+    _not_in_local_mode()
     ip = ratelimit.client_ip(request)
     ratelimit.check("register_ip", ip)
     username = body.username.strip()
@@ -111,7 +118,8 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)) 
 
 @router.get("/me")
 def me(user: User = Depends(require_user), db: Session = Depends(get_db)) -> Dict[str, Any]:
-    return {"user": _public(user), "quota": None if user.is_admin else quota_status(db)}
+    return {"user": _public(user), "quota": None if user.is_admin else quota_status(db),
+            "local_mode": local_mode()}
 
 
 class PasswordChange(BaseModel):

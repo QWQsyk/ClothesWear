@@ -20,6 +20,8 @@ interface AuthCtx {
   quota: Quota | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  /** CW_LOCAL_MODE: personal install, no login / accounts UI */
+  localMode: boolean;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -50,14 +52,21 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<"loading" | "anon" | "in">("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [quota, setQuota] = useState<Quota | null>(null);
+  const [localMode, setLocalMode] = useState(false);
+  const [blocked, setBlocked] = useState("");
 
   const refresh = useCallback(async () => {
     try {
       const resp = await fetch("/api/auth/me");
+      if (resp.status === 403) {
+        const data = await resp.json().catch(() => ({}));
+        setBlocked(data.detail || "无权访问");
+      }
       if (!resp.ok) throw new Error();
       const data = await resp.json();
       setUser(data.user);
       setQuota(data.quota);
+      setLocalMode(!!data.local_mode);
       setState("in");
     } catch {
       setUser(null);
@@ -89,11 +98,14 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  if (blocked) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-warmgray">{blocked}</div>;
+  }
   if (state === "anon" || !user) return <AuthScreen onDone={refresh} />;
   if (user.must_change_password) return <ForcedPasswordChange user={user} onDone={refresh} onLogout={logout} />;
   // key: remount the app per account so no state leaks between users on the same browser
   return (
-    <Ctx.Provider value={{ user, quota, refresh, logout }}>
+    <Ctx.Provider value={{ user, quota, refresh, logout, localMode }}>
       <React.Fragment key={user.id}>{children}</React.Fragment>
     </Ctx.Provider>
   );
@@ -310,7 +322,7 @@ function ForcedPasswordChange({ user, onDone, onLogout }: { user: AuthUser; onDo
 /** Small header chip: who is logged in, today's free quota, and logout. */
 export function UserChip() {
   const auth = useAuth();
-  if (!auth) return null;
+  if (!auth || auth.localMode) return null;
   const { user, quota, logout } = auth;
   const tip = quota
     ? `今日站点额度：AI 推荐/识别 ${quota.ai.used}/${quota.ai.limit}，AI 试穿 ${quota.tryon.used}/${quota.tryon.limit}（填自己的 Key 不限）`

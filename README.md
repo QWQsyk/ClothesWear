@@ -127,6 +127,7 @@ cd frontend && npm run dev
 
 | 环境变量 | 默认 | 作用 |
 |---|---|---|
+| `CW_LOCAL_MODE` | `0` | 设为 `1` 进入本地单人模式：免注册登录，只允许本机访问（见 `local` 分支） |
 | `CW_ALLOW_REGISTRATION` | `1` | 设为 `0` 关闭注册（第一个账号除外） |
 | `CW_INVITE_CODE` | 空 | 设置后注册需要邀请码 |
 | `CW_DAILY_AI_LIMIT` | `30` | 借用站点 Key 时每天的推荐/识别次数 |

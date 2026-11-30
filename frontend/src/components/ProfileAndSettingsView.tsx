@@ -960,9 +960,13 @@ export default function ProfileAndSettingsView({
           onSaved={() => setKeyListToken((t) => t + 1)}
         />
 
-        <AccountSecurityCard />
+        {!auth?.localMode && (
+          <>
+            <AccountSecurityCard />
 
-        <UserManagementCard />
+            <UserManagementCard />
+          </>
+        )}
       </div>
     </div>
   );

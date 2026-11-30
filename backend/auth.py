@@ -174,9 +174,98 @@ def cookie_secure() -> bool:
 
 # ---------------------------------------------------------------- FastAPI dependencies
 
+# ---------------------------------------------------------------- local single-user mode
+
+_LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def local_mode() -> bool:
+    """``CW_LOCAL_MODE=1``: personal install on one computer. No sign-up or login: every request
+    from this machine acts as one built-in owner account. Requests from other machines are refused."""
+    return os.getenv("CW_LOCAL_MODE", "0") == "1"
+
+
+def ensure_local_user(db: Session) -> User:
+    """The built-in owner account of local mode (created on first use, takes over pre-existing data)."""
+    from .migrations import claim_unowned_rows
+
+    # CW_LOCAL_USER: reuse an existing account (e.g. after switching from the multi-user setup)
+    name = os.getenv("CW_LOCAL_USER", "").strip() or "local"
+    user = db.query(User).filter(User.username == name).first()
+    if user is None:
+        first = db.query(User).first() is None
+        # unusable random password: local mode never asks for it
+        user = User(username=name, password_hash=hash_password(secrets.token_urlsafe(32)), is_admin=True)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        if first:
+            token = _scope.set(SYSTEM)
+            try:
+                claim_unowned_rows(db, user.id)
+            finally:
+                _scope.reset(token)
+    elif not user.is_admin or user.is_active is False:
+        user.is_admin, user.is_active = True, True
+        db.commit()
+    return user
+
+
+def seed_keys_from_env(db: Session, user: User) -> None:
+    """Fill empty API key slots of the local account from ``.env`` (``CW_AI_API_KEY`` etc.).
+    Keys already saved in the settings page win; the env is only a starting point."""
+    env = lambda k: os.getenv(k, "").strip()  # noqa: E731
+    if not (env("CW_AI_API_KEY") or env("CW_TRYON_API_KEY")):
+        return
+    token = _scope.set(user.id)
+    try:
+        ai = db.query(AISettings).first()
+        if env("CW_AI_API_KEY") and (ai is None or not (ai.openai_api_key or "").strip()):
+            if ai is None:
+                ai = AISettings()
+                db.add(ai)
+            ai.active_provider = "cloud_openai"
+            ai.openai_api_key = env("CW_AI_API_KEY")
+            if env("CW_AI_BASE_URL"):
+                ai.openai_base_url = env("CW_AI_BASE_URL")
+                ai.openai_preset = "custom"
+            if env("CW_AI_VISION_MODEL"):
+                ai.openai_vision_model = env("CW_AI_VISION_MODEL")
+            if env("CW_AI_TEXT_MODEL"):
+                ai.openai_text_model = env("CW_AI_TEXT_MODEL")
+        vto = db.query(TryOnSettings).first()
+        if env("CW_TRYON_API_KEY") and (vto is None or not (vto.api_key or "").strip()):
+            if vto is None:
+                vto = TryOnSettings()
+                db.add(vto)
+            vto.api_key = env("CW_TRYON_API_KEY")
+            for col, var in (("provider", "CW_TRYON_PROVIDER"), ("base_url", "CW_TRYON_BASE_URL"),
+                             ("model", "CW_TRYON_MODEL")):
+                if env(var):
+                    setattr(vto, col, env(var))
+        db.commit()
+    finally:
+        _scope.reset(token)
+
+
+_local_user_id: Optional[int] = None
+
+
+def _local_user(request: Request, db: Session) -> User:
+    global _local_user_id
+    host = (request.client.host if request.client else "") or ""
+    if host not in _LOOPBACK:
+        raise HTTPException(status_code=403, detail="本地模式只允许在本机访问")
+    user = db.query(User).filter(User.id == _local_user_id).first() if _local_user_id else None
+    if user is None:
+        user = ensure_local_user(db)
+        _local_user_id = user.id
+    return user
+
+
 async def require_user(request: Request, db: Session = Depends(get_db)) -> User:
     """Async on purpose: a context variable set here is visible to the endpoint that follows."""
-    user = user_from_token(db, request.cookies.get(COOKIE))
+    user = _local_user(request, db) if local_mode() else user_from_token(db, request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(status_code=401, detail="请先登录")
     set_scope(user.id)
