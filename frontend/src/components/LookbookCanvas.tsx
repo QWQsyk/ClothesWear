@@ -15,11 +15,21 @@ import {
 } from "lucide-react";
 import { CanvasItem, Outfit } from "@/types";
 
+export interface TryOnInfo {
+  outfitId: number;
+  elapsed: number;
+  warnings: string[];
+  message: string;
+  error: string;
+}
+
 interface LookbookCanvasProps {
   outfit: Outfit;
   onSaveLayout: (outfitId: number, layout: CanvasItem[]) => Promise<void>;
-  onGenerateTryOn: (outfitId: number) => Promise<void>;
+  onGenerateTryOn: (outfitId: number, force?: boolean) => Promise<void>;
   tryOnLoading: boolean;
+  tryOnReady?: boolean;
+  tryOnInfo?: TryOnInfo | null;
 }
 
 export default function LookbookCanvas({
@@ -27,7 +37,13 @@ export default function LookbookCanvas({
   onSaveLayout,
   onGenerateTryOn,
   tryOnLoading,
+  tryOnReady = false,
+  tryOnInfo = null,
 }: LookbookCanvasProps) {
+  const isRealTryOn = (outfit.tryon_image_path || "").includes("/tryons/vto_");
+  const busyText = tryOnReady
+    ? `AI 模特试穿中… ${Math.round(tryOnInfo?.elapsed || 0)} 秒`
+    : "正在排版画报...";
   const [viewMode, setViewMode] = useState<"collage" | "tryon">("collage");
   const [items, setItems] = useState<CanvasItem[]>(outfit.canvas_layout || []);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -147,7 +163,7 @@ export default function LookbookCanvas({
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            同框比例画报
+            {tryOnReady ? "AI 模特试穿" : "同框比例画报"}
           </button>
         </div>
 
@@ -304,18 +320,32 @@ export default function LookbookCanvas({
             <div className="relative w-full h-full flex flex-col items-center">
               <img
                 src={outfit.tryon_image_path}
-                alt="全身照与单品同框画报"
-                className="w-full h-full object-contain rounded-xl"
+                alt={isRealTryOn ? "AI 模特试穿效果" : "全身照与单品同框画报"}
+                className={`w-full h-full object-contain rounded-xl ${tryOnLoading ? "opacity-40" : ""}`}
               />
+              <span className="absolute top-3 left-3 text-[10px] px-2 py-0.5 rounded-full bg-white/85 border border-sand text-warmgray">
+                {isRealTryOn ? "AI 生成效果，细节可能与实物有出入" : "同框比例画报"}
+              </span>
+              {tryOnLoading && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="px-4 py-2 rounded-full bg-white/90 border border-sand text-xs text-charcoal flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> {busyText}
+                  </span>
+                </div>
+              )}
               <button
-                onClick={() => onGenerateTryOn(outfit.id)}
+                onClick={() => onGenerateTryOn(outfit.id, isRealTryOn)}
                 disabled={tryOnLoading}
                 className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-charcoal/90 text-linen text-xs hover:bg-charcoal transition shadow-md"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${tryOnLoading ? "animate-spin" : ""}`}
                 />
-                {tryOnLoading ? "排版中..." : "重新生成画报"}
+                {tryOnLoading
+                  ? "生成中..."
+                  : tryOnReady
+                  ? isRealTryOn ? "重新试穿" : "AI 模特试穿"
+                  : "重新生成画报"}
               </button>
             </div>
           ) : (
@@ -325,10 +355,12 @@ export default function LookbookCanvas({
               </div>
               <div>
                 <h4 className="font-serif text-base text-charcoal">
-                  生成同框比例画报
+                  {tryOnReady ? "AI 模特试穿" : "生成同框比例画报"}
                 </h4>
                 <p className="text-xs text-warmgray mt-1.5 leading-relaxed">
-                  把你在「个人审美档案」里上传的全身照和本套单品抠图并排排版成一张画报，方便对照身材比例与配色。这不是 AI 试穿：衣服不会被「穿」到照片里的人身上。
+                  {tryOnReady
+                    ? "把这套单品穿到你设置的试穿模特身上，生成一张全身效果照。大约需要 15–60 秒，会自动检查单品是否齐全、颜色是否走样。"
+                    : "还没有配置 AI 试穿：现在会把全身照和单品抠图并排排成画报。到「个人审美档案」里填写图像模型 Key 并设置模特后，就能生成真人上身效果。"}
                 </p>
               </div>
               <button
@@ -339,8 +371,24 @@ export default function LookbookCanvas({
                 <Sparkles
                   className={`w-4 h-4 ${tryOnLoading ? "animate-spin" : ""}`}
                 />
-                {tryOnLoading ? "正在排版画报..." : "生成同框画报"}
+                {tryOnLoading ? busyText : tryOnReady ? "生成试穿效果" : "生成同框画报"}
               </button>
+            </div>
+          )}
+          {tryOnInfo && !tryOnLoading && (tryOnInfo.error || tryOnInfo.warnings.length > 0 || tryOnInfo.message) && (
+            <div className="absolute bottom-14 left-3 right-3 p-3 rounded-xl bg-white/95 border border-sand text-[11px] leading-relaxed shadow-sm">
+              {tryOnInfo.error ? (
+                <p className="text-terracotta">{tryOnInfo.error}</p>
+              ) : tryOnInfo.warnings.length > 0 ? (
+                <>
+                  <p className="text-charcoal font-medium">自动检查发现可能的偏差（已自动重试过一次）：</p>
+                  <ul className="list-disc pl-4 text-warmgray">
+                    {tryOnInfo.warnings.map((w) => <li key={w}>{w}</li>)}
+                  </ul>
+                </>
+              ) : (
+                <p className="text-warmgray">{tryOnInfo.message}</p>
+              )}
             </div>
           )}
         </div>

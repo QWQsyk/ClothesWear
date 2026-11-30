@@ -38,7 +38,7 @@ def get_calendar_and_insights(db: Session = Depends(get_db)) -> Dict[str, Any]:
         )
 
     # Insights: most worn, idle garments, category counts
-    sorted_by_wear = sorted(all_garments, key=lambda g: g.wear_count or 0, reverse=True)
+    sorted_by_wear = sorted((g for g in all_garments if (g.wear_count or 0) > 0), key=lambda g: g.wear_count, reverse=True)
     most_worn = [
         {
             "id": g.id,

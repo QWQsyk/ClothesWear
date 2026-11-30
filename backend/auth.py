@@ -1,0 +1,235 @@
+"""
+Accounts, login sessions and per-user data scoping.
+
+Every table with a ``user_id`` column is filtered to the logged-in user automatically,
+at the SQLAlchemy session level, so routers and services keep writing plain
+``db.query(Garment)`` and still only ever see the caller's rows.
+
+Fail-closed: the scope defaults to "nobody" (matches no rows). A request only sees data
+after ``require_user`` has set the scope. Scripts and app startup that need to see
+everything wrap their work in ``system_scope()``.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import datetime, timedelta
+from typing import Iterator, Optional, Union
+from urllib.parse import urlparse
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import event
+from sqlalchemy.orm import Session, with_loader_criteria
+
+from .database import get_db
+from .models import (AISettings, ApiKey, AuthSession, CalendarLog, Garment, Outfit, OutfitFeedback,
+                     TryOnSettings, UsageEvent, User, UserProfile)
+
+SCOPED_MODELS = (Garment, Outfit, CalendarLog, OutfitFeedback, UserProfile, AISettings, ApiKey,
+                 TryOnSettings, UsageEvent)
+
+COOKIE = "cw_session"
+SESSION_DAYS = 30
+
+
+class _Sentinel:
+    def __init__(self, name: str):
+        self.name = name
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+NOBODY = _Sentinel("NOBODY")  # default: sees nothing
+SYSTEM = _Sentinel("SYSTEM")  # startup / scripts / tests: sees everything, writes stay unowned
+
+_scope: ContextVar[Union[int, _Sentinel]] = ContextVar("cw_user_scope", default=NOBODY)
+
+
+def current_scope() -> Union[int, _Sentinel]:
+    return _scope.get()
+
+
+def current_user_id() -> Optional[int]:
+    v = _scope.get()
+    return v if isinstance(v, int) else None
+
+
+def set_scope(value: Union[int, _Sentinel]):
+    return _scope.set(value)
+
+
+@contextmanager
+def system_scope() -> Iterator[None]:
+    token = _scope.set(SYSTEM)
+    try:
+        yield
+    finally:
+        _scope.reset(token)
+
+
+@contextmanager
+def user_scope(user_id: int) -> Iterator[None]:
+    token = _scope.set(user_id)
+    try:
+        yield
+    finally:
+        _scope.reset(token)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _scope_queries(state) -> None:
+    if state.is_column_load or state.is_relationship_load:
+        return
+    if not (state.is_select or state.is_update or state.is_delete):
+        return
+    if state.execution_options.get("skip_user_scope"):
+        return
+    scope = _scope.get()
+    if scope is SYSTEM:
+        return
+    uid = scope if isinstance(scope, int) else -1  # NOBODY matches no rows
+    for model in SCOPED_MODELS:
+        state.statement = state.statement.options(
+            with_loader_criteria(model, model.user_id == uid, include_aliases=True)
+        )
+
+
+@event.listens_for(Session, "before_flush")
+def _stamp_owner(session, flush_context, instances) -> None:
+    uid = current_user_id()
+    if uid is None:
+        return
+    for obj in session.new:
+        if isinstance(obj, SCOPED_MODELS) and getattr(obj, "user_id", None) is None:
+            obj.user_id = uid
+
+
+# ---------------------------------------------------------------- passwords & sessions
+
+_PBKDF2_ROUNDS = 600_000  # OWASP 2023 guidance for PBKDF2-HMAC-SHA256
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _PBKDF2_ROUNDS)
+    return f"pbkdf2_sha256${_PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        algo, rounds, salt_hex, digest_hex = stored.split("$")
+        if algo != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), int(rounds))
+        return hmac.compare_digest(digest.hex(), digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_session(db: Session, user: User) -> str:
+    token = secrets.token_urlsafe(32)
+    db.add(AuthSession(token_hash=_token_hash(token), user_id=user.id,
+                       expires_at=datetime.utcnow() + timedelta(days=SESSION_DAYS)))
+    db.commit()
+    return token
+
+
+def drop_session(db: Session, token: Optional[str]) -> None:
+    if token:
+        db.query(AuthSession).filter(AuthSession.token_hash == _token_hash(token)).delete()
+        db.commit()
+
+
+def user_from_token(db: Session, token: Optional[str]) -> Optional[User]:
+    if not token:
+        return None
+    s = db.query(AuthSession).filter(AuthSession.token_hash == _token_hash(token)).first()
+    if not s or s.expires_at < datetime.utcnow():
+        return None
+    return db.query(User).filter(User.id == s.user_id).first()
+
+
+def cookie_secure() -> bool:
+    return os.getenv("CW_COOKIE_SECURE", "0") == "1"
+
+
+# ---------------------------------------------------------------- FastAPI dependencies
+
+async def require_user(request: Request, db: Session = Depends(get_db)) -> User:
+    """Async on purpose: a context variable set here is visible to the endpoint that follows."""
+    user = user_from_token(db, request.cookies.get(COOKIE))
+    if not user:
+        raise HTTPException(status_code=401, detail="请先登录")
+    set_scope(user.id)
+    request.state.user = user
+    return user
+
+
+async def require_admin(user: User = Depends(require_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="只有管理员可以使用这个功能")
+    return user
+
+
+def get_current_user(request: Request) -> Optional[User]:
+    return getattr(request.state, "user", None)
+
+
+# ---------------------------------------------------------------- outbound URL whitelist
+
+_ALLOWED_HOSTS = {
+    "api.siliconflow.cn", "dashscope.aliyuncs.com", "openrouter.ai", "api.openai.com",
+    "open.bigmodel.cn", "api.deepseek.com", "ark.cn-beijing.volces.com",
+    "generativelanguage.googleapis.com", "api.moonshot.cn",
+}
+
+
+def allowed_hosts() -> set:
+    extra = {h.strip().lower() for h in os.getenv("CW_EXTRA_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    return _ALLOWED_HOSTS | extra
+
+
+def check_base_url(user: Optional[User], url: Optional[str]) -> None:
+    """Non-admins may only point the server at known AI providers (no internal addresses)."""
+    if not url or (user is not None and user.is_admin) or user is None:
+        return
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in allowed_hosts():
+        raise HTTPException(status_code=400,
+                            detail=f"出于安全考虑，只能使用支持列表里的 AI 服务（{host or url} 不在列表中）")
+
+
+@contextmanager
+def script_scope() -> Iterator[None]:
+    """
+    For command-line import scripts: read and write as one account. ``CW_SCRIPT_USER=<username>``
+    picks it, default the admin. Before any account exists, rows stay unowned and the first
+    account to register claims them.
+    """
+    from .database import SessionLocal
+
+    name = os.getenv("CW_SCRIPT_USER", "").strip()
+    db = SessionLocal()
+    try:
+        q = db.query(User)
+        user = (q.filter(User.username == name) if name else q.filter(User.is_admin == True).order_by(User.id)).first()  # noqa: E712
+        if name and not user:
+            raise SystemExit(f"CW_SCRIPT_USER={name}: no such account")
+        uid = user.id if user else None
+    finally:
+        db.close()
+    token = _scope.set(uid if uid is not None else SYSTEM)
+    try:
+        yield
+    finally:
+        _scope.reset(token)

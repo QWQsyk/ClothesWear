@@ -394,7 +394,7 @@ def main() -> int:
                                 f"{material}材质，{fit}版型，适合{'/'.join(seasons)}穿着。"
                                 f"图片采集自淘宝商品图，作为衣橱测试数据。"
                             ),
-                            wear_count=(added_cat * 3) % 9,
+                            wear_count=0,
                             is_favorite=(added_cat % 8 == 0),
                             is_demo=False,
                         )
@@ -436,4 +436,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        from backend.auth import script_scope
+    except ImportError:  # run as a module: python -m backend.xxx
+        from .auth import script_scope
+    with script_scope():
+        code = main()
+    sys.exit(code)

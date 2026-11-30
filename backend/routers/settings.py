@@ -1,20 +1,36 @@
 from __future__ import annotations
 
+import base64
 import io
 import uuid
 from typing import Optional, Any, Dict, List
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
 from ..database import IMAGES_DIR, get_db
+from ..services.image_access import own_image
+from ..services.uploads import check_storage, read_image_upload
 from ..models import AISettings, UserProfile
 from ..schemas import AISettingsSchema, UserProfileSchema
 from ..services.ai_engine import call_llm
+from ..services.key_vault import remember_key
 from ..services.weather import get_weather_for_date, PRESET_CITIES, get_tomorrow_weather, search_city_coordinates
 
+from ..auth import check_base_url, get_current_user, require_admin
+from ..services.platform import platform_ai_available
+
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+
+def _guard_ai(request: Request, data: Dict[str, Any]) -> None:
+    """Non-admins: only known cloud providers (the server must not be steered at internal addresses)."""
+    user = get_current_user(request)
+    if user is not None and not user.is_admin and data.get("active_provider") == "local_ollama":
+        raise HTTPException(status_code=400, detail="服务器版不支持连接本地 Ollama，请选择云端服务")
+    for k in ("openai_base_url", "text_base_url"):
+        check_base_url(user, data.get(k))
 
 OPENAI_PROVIDER_PRESETS = [
     {
@@ -86,7 +102,7 @@ def update_user_profile(
         profile = UserProfile()
         db.add(profile)
 
-    data = payload.model_dump(exclude={"id"}, exclude_unset=True)
+    data = payload.model_dump(exclude={"id", "body_photos"}, exclude_unset=True)  # photos: upload/delete endpoints only
     for k, v in data.items():
         setattr(profile, k, v)
 
@@ -101,9 +117,8 @@ async def upload_body_photo(
     label: str = Form("日常标准全身照"),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(status_code=400, detail="上传文件为空")
+    file_bytes = await read_image_upload(file)
+    check_storage(db)
 
     uid = uuid.uuid4().hex[:10]
     img = Image.open(io.BytesIO(file_bytes))
@@ -122,7 +137,7 @@ async def upload_body_photo(
     photos = list(profile.body_photos or [])
     new_photo = {
         "id": uid,
-        "url": f"/images/photos/{fname}",
+        "url": own_image(f"/images/photos/{fname}"),
         "label": label,
     }
     photos.insert(0, new_photo)
@@ -180,6 +195,7 @@ def _public_settings(settings: AISettings) -> Dict[str, Any]:
     """Never send the full API key back to the browser."""
     data = AISettingsSchema.model_validate(settings).model_dump()
     data["openai_api_key"] = _mask_key(settings.openai_api_key)
+    data["text_api_key"] = _mask_key(settings.text_api_key or "")
     return data
 
 
@@ -198,15 +214,19 @@ def get_ai_settings(db: Session = Depends(get_db)) -> Dict[str, Any]:
         db.add(settings)
         db.commit()
         db.refresh(settings)
+    own_key = bool((settings.openai_api_key or "").strip()) or settings.active_provider == "local_ollama"
     return {
         "settings": _public_settings(settings),
         "presets": OPENAI_PROVIDER_PRESETS,
+        # no own key, but the site's key can be borrowed (with a daily limit)
+        "uses_platform": not own_key and platform_ai_available(db),
     }
 
 
 @router.put("/ai")
 def update_ai_settings(
     payload: AISettingsSchema,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     settings = db.query(AISettings).first()
@@ -215,17 +235,27 @@ def update_ai_settings(
         db.add(settings)
 
     data = payload.model_dump(exclude={"id"}, exclude_unset=True)
+    _guard_ai(request, data)
     if "openai_api_key" in data:
         data["openai_api_key"] = _resolve_key(data["openai_api_key"], settings.openai_api_key or "")
+    if "text_api_key" in data:
+        data["text_api_key"] = _resolve_key(data["text_api_key"], settings.text_api_key or "")
+    for k in ("text_base_url", "text_api_key"):
+        if k in data:
+            data[k] = (data[k] or "").strip()
     for k, v in data.items():
         setattr(settings, k, v)
+    # remember every key that gets saved, so the user can switch back later
+    remember_key(db, settings.openai_api_key, settings.openai_base_url)
+    if (settings.text_base_url or "").strip():
+        remember_key(db, settings.text_api_key, settings.text_base_url)
 
     db.commit()
     db.refresh(settings)
     return _public_settings(settings)
 
 
-@router.get("/ollama/models")
+@router.get("/ollama/models", dependencies=[Depends(require_admin)])
 async def list_ollama_models(
     base_url: str = Query("http://localhost:11434"),
 ) -> Dict[str, Any]:
@@ -248,12 +278,17 @@ async def list_ollama_models(
 @router.post("/ai/test")
 async def test_ai_connection(
     payload: AISettingsSchema,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
+    _guard_ai(request, payload.model_dump(exclude={"id"}))
     temp_settings = AISettings(**payload.model_dump(exclude={"id"}))
     stored = db.query(AISettings).first()
     temp_settings.openai_api_key = _resolve_key(
         temp_settings.openai_api_key, (stored.openai_api_key if stored else "") or ""
+    )
+    temp_settings.text_api_key = _resolve_key(
+        temp_settings.text_api_key, (stored.text_api_key if stored else "") or ""
     )
     if temp_settings.active_provider == "cloud_openai" and not (temp_settings.openai_api_key or "").strip():
         return {
@@ -266,6 +301,19 @@ async def test_ai_connection(
         user_prompt="请回复：连接成功，我是你的私人穿搭造型师。",
         settings=temp_settings,
     )
+    if temp_settings.active_provider == "cloud_openai" and (temp_settings.text_base_url or "").strip():
+        # two services: check both, the vision one with a tiny image
+        buf = io.BytesIO()
+        Image.new("RGB", (32, 32), (40, 60, 120)).save(buf, format="PNG")
+        vision = await call_llm(
+            system_prompt="你是视觉助手。", user_prompt="这张图主要是什么颜色？用一个词回答。",
+            settings=temp_settings, image_b64=base64.b64encode(buf.getvalue()).decode(),
+        )
+        parts = [
+            f"视觉模型 {temp_settings.openai_vision_model}：" + (f"✓「{vision.strip()[:30]}」" if vision else "✗ 连接失败"),
+            f"推理模型 {temp_settings.openai_text_model}：" + (f"✓「{reply.strip()[:30]}」" if reply else "✗ 连接失败"),
+        ]
+        return {"ok": bool(vision and reply), "message": "；".join(parts)}
     if reply:
         return {
             "ok": True,

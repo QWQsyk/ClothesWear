@@ -39,7 +39,7 @@ export default function CalendarInsightsView({
     most_worn: any[];
     idle_garments: any[];
     category_counts: Record<string, number>;
-    diagnosis?: { level: "warn" | "info"; title: string; detail: string }[];
+    diagnosis?: { level: "warn" | "info"; title: string; detail: string; suggestion?: string }[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -140,6 +140,9 @@ export default function CalendarInsightsView({
               >
                 <p className="font-medium">{d.title}</p>
                 <p className="mt-1 opacity-80">{d.detail}</p>
+                {d.suggestion && (
+                  <p className="mt-1.5 font-medium">🛍 购买建议：{d.suggestion}</p>
+                )}
               </div>
             ))}
           </div>
@@ -185,6 +188,21 @@ export default function CalendarInsightsView({
                   key={log.id}
                   className="p-5 rounded-2xl bg-linen border border-sand flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
+                  {log.outfit?.tryon_image_path?.includes("/tryons/vto_") && (
+                    <a
+                      href={log.outfit.tryon_image_path}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="查看试穿大图"
+                      className="shrink-0 w-24 aspect-[3/4] rounded-xl overflow-hidden border border-sand bg-white"
+                    >
+                      <img
+                        src={log.outfit.tryon_image_path}
+                        alt={`${log.outfit.title} 试穿效果`}
+                        className="w-full h-full object-cover"
+                      />
+                    </a>
+                  )}
                   <div className="space-y-1.5 flex-1">
                     <div className="flex items-center gap-2.5">
                       <span className="px-3 py-1 rounded-full bg-charcoal text-linen font-mono text-xs">
@@ -260,6 +278,11 @@ export default function CalendarInsightsView({
               </div>
             </div>
             <div className="space-y-2.5">
+              {(insights?.most_worn || []).length === 0 && (
+                <p className="text-xs text-warmgray px-1 py-3">
+                  还没有穿着记录。在日历里把某套搭配记为当天穿过（或在推荐页「锁定为明日穿搭」），单品的出镜次数就会累计到这里。
+                </p>
+              )}
               {(insights?.most_worn || []).map((g, idx) => (
                 <div
                   key={g.id}

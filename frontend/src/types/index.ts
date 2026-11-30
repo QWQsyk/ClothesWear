@@ -31,6 +31,9 @@ export interface Garment {
   last_worn_date?: string | null;
   is_favorite: boolean;
   is_demo: boolean;
+  tags_confirmed?: boolean;
+  review_reasons?: string[];
+  target_gender?: "male" | "female" | "unisex";
 }
 
 export interface CanvasItem {
@@ -72,9 +75,13 @@ export interface Outfit {
   proportion_analysis: string;
   styling_tips: string;
   aesthetic_score: number;
+  source?: "rules" | "stylist";
+  theme?: string;
   chat_history: { role: "user" | "assistant"; content: string }[];
   is_saved: boolean;
   user_feedback?: "like" | "dislike" | null;
+  taste_note?: string;
+  tryon_cleared?: boolean;
   created_at?: string;
 }
 
@@ -95,6 +102,7 @@ export interface WeatherInfo {
 export interface UserProfile {
   id?: number;
   nickname: string;
+  gender?: "male" | "female" | "unisex";
   gender_style: string;
   height_cm: number;
   weight_kg: number;
@@ -119,6 +127,8 @@ export interface AISettings {
   openai_vision_model: string;
   openai_text_model: string;
   openai_image_model: string;
+  text_base_url?: string;
+  text_api_key?: string;
   ollama_base_url: string;
   ollama_vision_model: string;
   cooldown_days: number;

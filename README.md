@@ -31,3 +31,36 @@ chmod +x start.sh
 或者分步启动：
 - **后端**：`./.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000`
 - **前端**：`cd frontend && npm run dev`（访问 `http://localhost:3000`）
+
+## 多用户与账号
+
+- 第一个注册的账号是管理员，账号功能上线前的衣橱、搭配、日历和 AI 设置都归它所有。
+- 每个账号只能看到自己的数据：所有带 `user_id` 的表在数据库会话层自动按当前登录用户过滤（`backend/auth.py`），未登录的请求一条数据都看不到。
+- 没填自己 Key 的用户会借用管理员的 AI / 试穿 Key，按滚动 24 小时限次；填了自己 Key 的用户和管理员不限。
+- 普通用户只能连接白名单里的 AI 服务（不能填内网地址或本地 Ollama）。
+- 图片需要登录才能打开，而且只有图片的主人能看（`backend/services/image_access.py`）：上传/生成时登记归属，旧图片按「自己的哪条数据引用了它」判断；管理员也看不到别人的照片。
+- 登录失败按用户名和 IP 限次，注册按 IP 限次（`backend/services/ratelimit.py`，内存计数）；改密码后其他设备的登录会失效。
+- 数据库里的 API Key 加密保存（`backend/services/secret_box.py`），旧的明文 Key 启动时自动加密。
+- 上传会检查大小和是否真的是图片；普通用户有图片空间和衣橱件数上限（`backend/services/uploads.py`）。
+
+| 环境变量 | 默认 | 作用 |
+|---|---|---|
+| `CW_ALLOW_REGISTRATION` | `1` | 设为 `0` 关闭注册（第一个账号除外） |
+| `CW_INVITE_CODE` | 空 | 设置后注册需要邀请码 |
+| `CW_DAILY_AI_LIMIT` | `30` | 借用站点 Key 时每天的推荐/识别次数 |
+| `CW_DAILY_TRYON_LIMIT` | `5` | 借用站点 Key 时每天的试穿次数 |
+| `CW_COOKIE_SECURE` | `0` | 上 HTTPS 后设为 `1` |
+| `CW_CORS_ORIGINS` | `http://localhost:3000` | 允许跨域的来源，逗号分隔 |
+| `CW_EXTRA_ALLOWED_HOSTS` | 空 | 追加允许普通用户使用的 AI 服务域名 |
+| `CW_SCRIPT_USER` | 管理员 | 导入脚本把数据写到哪个账号 |
+| `CW_SECRET_KEY` | 自动生成到 `data/secret.key` | 加密 API Key 的密钥。服务器上请设成一串长随机字符并放在 data 目录之外；丢了它，已保存的 Key 就要重新填 |
+| `CW_MAX_UPLOAD_MB` | `15` | 单张图片大小上限 |
+| `CW_MAX_STORAGE_MB` | `500` | 普通用户的图片空间 |
+| `CW_MAX_GARMENTS` | `500` | 普通用户的衣橱件数上限 |
+| `CW_LOGIN_FAIL_PER_USER` | `8` | 同一用户名 15 分钟内允许输错密码的次数 |
+| `CW_LOGIN_FAIL_PER_IP` | `30` | 同一 IP 15 分钟内允许的登录失败次数 |
+| `CW_REGISTER_PER_IP` | `5` | 同一 IP 每小时可注册的账号数 |
+
+部署时反向代理（nginx 等）也应限制请求体大小（如 `client_max_body_size 20m`），并通过 `X-Forwarded-For` 传递真实 IP。
+
+尚未覆盖：试穿任务只存在内存里；评分集是全局的一个 JSON 文件（仅管理员可用）。

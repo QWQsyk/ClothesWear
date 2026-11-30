@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
 from ..database import BASE_DIR, IMAGES_DIR
+from .image_access import own_image
 
 MODELS_DIR = BASE_DIR / "data" / "models"
 FASHN_PARSER_PATH = MODELS_DIR / "fashn_human_parser.onnx"
@@ -123,7 +124,7 @@ def match_fashion_color(rgb: Tuple[int, int, int]) -> Tuple[str, str, str]:
         else:
             return "雾霾浅蓝", rgb_to_hex((178, 198, 222)), "冷调"
 
-    if s < 0.16 and v >= 0.78:
+    if s < 0.16 and (v >= 0.78 or (v >= 0.70 and r >= b + 8)):
         if r >= b + 4:
             return "燕麦米白", rgb_to_hex((238, 233, 224)), "暖调"
         return "云朵纯白", rgb_to_hex((242, 244, 248)), "中性"
@@ -144,7 +145,11 @@ def match_fashion_color(rgb: Tuple[int, int, int]) -> Tuple[str, str, str]:
         ch, cs, cv = colorsys.rgb_to_hsv(cr / 255.0, cg / 255.0, cb / 255.0)
         rgb_dist = math.sqrt(2 * (r - cr) ** 2 + 4 * (g - cg) ** 2 + 3 * (b - cb) ** 2)
         sat_penalty = abs(s - cs) * 140.0
-        dist = rgb_dist + sat_penalty
+        # Prevent warm brown/beige pixels (R > G > B) from matching green palette entries
+        hue_penalty = 0.0
+        if "绿" in name and r > g + 6:
+            hue_penalty = 180.0
+        dist = rgb_dist + sat_penalty + hue_penalty
         if dist < min_dist:
             min_dist = dist
             best_name = name
@@ -990,7 +995,7 @@ def _make_segment_item(
         "name": f"{colors['primary_color']}{d['sub_category']}",
         "category": category,
         "original_image_path": orig_rel_url,
-        "cutout_image_path": f"/images/cutouts/{fname}",
+        "cutout_image_path": own_image(f"/images/cutouts/{fname}"),
         "area_ratio": round(float(mask.sum()) / total_pixels * 100, 1),
         **d,
         "style_tags": ["极简智性 (Clean Fit)"],
@@ -1114,7 +1119,7 @@ def segment_outfit_photo_into_items(
     orig_filename = f"orig_{uid}.png"
     orig_path = IMAGES_DIR / "originals" / orig_filename
     img.convert("RGB").save(orig_path, format="PNG", optimize=True)
-    orig_rel_url = f"/images/originals/{orig_filename}"
+    orig_rel_url = own_image(f"/images/originals/{orig_filename}")
 
     rgba_full = np.array(img.convert("RGBA"))
     rgb_f = rgba_full[:, :, :3].astype(np.float32)
@@ -1243,7 +1248,7 @@ def segment_outfit_photo_into_items(
                 "name": f"{colors['primary_color']}质感单品",
                 "category": "tops",
                 "original_image_path": orig_rel_url,
-                "cutout_image_path": f"/images/cutouts/{cut_fname}",
+                "cutout_image_path": own_image(f"/images/cutouts/{cut_fname}"),
                 "area_ratio": 100.0,
                 **_CATEGORY_DEFAULTS["tops"],
                 "sub_category": "质感单品",

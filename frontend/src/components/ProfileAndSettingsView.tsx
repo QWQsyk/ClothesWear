@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuth } from "@/components/AuthGate";
+import AccountSecurityCard from "@/components/AccountSecurityCard";
 import React, { useState, useEffect, useRef } from "react";
 import {
   User,
@@ -16,6 +18,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { AISettings, ProviderPreset, UserProfile, WeatherInfo } from "@/types";
+import TryOnSetupCard from "./TryOnSetupCard";
+import ApiKeyManager from "./ApiKeyManager";
 
 interface ProfileAndSettingsViewProps {
   profile: UserProfile;
@@ -64,6 +68,9 @@ export default function ProfileAndSettingsView({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [usesPlatform, setUsesPlatform] = useState(false);
+  const auth = useAuth();
+
   // AI Settings state
   const [aiSettings, setAiSettings] = useState<AISettings>({
     active_provider: "cloud_openai",
@@ -73,6 +80,8 @@ export default function ProfileAndSettingsView({
     openai_vision_model: "Qwen/Qwen2.5-VL-72B-Instruct",
     openai_text_model: "Qwen/Qwen2.5-72B-Instruct",
     openai_image_model: "Kwai-Kolors/Kolors",
+    text_base_url: "",
+    text_api_key: "",
     ollama_base_url: "http://localhost:11434",
     ollama_vision_model: "qwen2.5vl:7b",
     cooldown_days: 3,
@@ -102,6 +111,7 @@ export default function ProfileAndSettingsView({
       .then((d) => {
         if (d.settings) setAiSettings(d.settings);
         if (d.presets) setPresets(d.presets);
+        setUsesPlatform(!!d.uses_platform);
       })
       .catch(() => {});
   }, []);
@@ -182,7 +192,8 @@ export default function ProfileAndSettingsView({
       openai_preset: preset.id,
       openai_base_url: preset.base_url,
       openai_vision_model: preset.vision_model,
-      openai_text_model: preset.text_model,
+      // with a separate text service the text model belongs to that service, keep it
+      openai_text_model: (aiSettings.text_base_url || "").trim() ? aiSettings.openai_text_model : preset.text_model,
       openai_image_model: preset.image_model,
     });
     setTestResult(null);
@@ -206,6 +217,10 @@ export default function ProfileAndSettingsView({
     }
   };
 
+  // bump to re-fetch the saved-key list; bump tryOnCardKey to reload the try-on card after a key switch
+  const [keyListToken, setKeyListToken] = useState(0);
+  const [tryOnCardKey, setTryOnCardKey] = useState(0);
+
   const saveAiConfig = async () => {
     setSavingAi(true);
     try {
@@ -219,6 +234,7 @@ export default function ProfileAndSettingsView({
           ok: true,
           message: "AI 引擎配置已成功保存！",
         });
+        setKeyListToken((t) => t + 1);
       }
     } finally {
       setSavingAi(false);
@@ -278,8 +294,8 @@ export default function ProfileAndSettingsView({
           )}
 
           <div className="space-y-5">
-            {/* Row 1: Basic Info & City */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Row 1: Basic Info & Gender & City */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs text-warmgray mb-1">
                   称呼 / 档案名
@@ -291,6 +307,33 @@ export default function ProfileAndSettingsView({
                   }
                   className="w-full px-3.5 py-2 rounded-xl bg-linen border border-sand text-sm text-charcoal"
                 />
+              </div>
+              <div>
+                <label className="block text-xs text-warmgray mb-1">
+                  个人性别（过滤男女装边界）
+                </label>
+                <select
+                  value={formProfile.gender || "unisex"}
+                  onChange={(e) => {
+                    const g = e.target.value as "male" | "female" | "unisex";
+                    let nextStyle = formProfile.gender_style;
+                    if (g === "male" && nextStyle.includes("女")) {
+                      nextStyle = "智性极简男装";
+                    } else if (g === "female" && nextStyle.includes("男") && !nextStyle.includes("女")) {
+                      nextStyle = "都市质感中性/女装";
+                    }
+                    setFormProfile({
+                      ...formProfile,
+                      gender: g,
+                      gender_style: nextStyle,
+                    });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-linen border border-sand text-sm text-charcoal"
+                >
+                  <option value="male">男性（排除裙装/高跟鞋等女款）</option>
+                  <option value="female">女性（排除纯男装专属单品）</option>
+                  <option value="unisex">不限性别（全衣橱混搭）</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs text-warmgray mb-1">
@@ -482,7 +525,7 @@ export default function ProfileAndSettingsView({
                     个人标准全身照管理（用于 AI 虚拟试穿底图）
                   </h4>
                   <p className="text-[11px] text-warmgray">
-                    可上传 1~3 张光线自然、站姿端正的全身照，合成试穿画报时会自动调用
+                    可上传 1~3 张光线自然、站姿端正的全身照，可在右侧「AI 模特试穿」里选作试穿模特
                   </p>
                 </div>
                 <button
@@ -626,6 +669,13 @@ export default function ProfileAndSettingsView({
                 </div>
               </div>
 
+              {usesPlatform && (
+                <p className="px-3.5 py-2.5 rounded-2xl bg-terracotta/5 border border-terracotta/30 text-[11px] text-charcoal">
+                  你还没有填自己的 Key，目前用的是站点提供的 AI 服务
+                  {auth?.quota ? `（今天还能用 ${Math.max(0, auth.quota.ai.limit - auth.quota.ai.used)} 次推荐/识别）` : ""}。
+                  填上自己的 Key 后不限次数。
+                </p>
+              )}
               <div>
                 <label className="block text-xs text-warmgray mb-1">
                   API Base URL
@@ -692,6 +742,71 @@ export default function ProfileAndSettingsView({
                     className="w-full px-3 py-2 rounded-xl bg-linen border border-sand text-xs font-mono text-charcoal"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-2xl border border-sand p-3.5 space-y-3">
+                <label className="flex items-center gap-2 text-xs text-charcoal cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!(aiSettings.text_base_url || "").trim()}
+                    onChange={(e) =>
+                      setAiSettings({
+                        ...aiSettings,
+                        text_base_url: e.target.checked ? "https://api.deepseek.com" : "",
+                        openai_text_model:
+                          e.target.checked && !aiSettings.openai_text_model.startsWith("deepseek")
+                            ? "deepseek-flash"
+                            : aiSettings.openai_text_model,
+                      })
+                    }
+                  />
+                  推理模型使用另一家服务（例如视觉用 GLM、推理用 DeepSeek）
+                </label>
+                {(aiSettings.text_base_url || "").trim() && (
+                  <>
+                    <div className="flex gap-1.5">
+                      {[
+                        { name: "DeepSeek", url: "https://api.deepseek.com", model: "deepseek-flash" },
+                        { name: "智谱 GLM", url: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash" },
+                        { name: "硅基流动", url: "https://api.siliconflow.cn/v1", model: "deepseek-ai/DeepSeek-V3" },
+                      ].map((p) => (
+                        <button
+                          key={p.name}
+                          type="button"
+                          onClick={() =>
+                            setAiSettings({ ...aiSettings, text_base_url: p.url, openai_text_model: p.model })
+                          }
+                          className={`px-2.5 py-1 rounded-full border text-[11px] ${
+                            aiSettings.text_base_url === p.url ? "border-charcoal bg-stone" : "border-sand"
+                          }`}
+                        >
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+                    <div>
+                      <label className="block text-xs text-warmgray mb-1">推理模型 Base URL</label>
+                      <input
+                        value={aiSettings.text_base_url || ""}
+                        onChange={(e) => setAiSettings({ ...aiSettings, text_base_url: e.target.value })}
+                        className="w-full px-3.5 py-2 rounded-xl bg-linen border border-sand text-xs font-mono text-charcoal"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-warmgray mb-1">推理模型 API Key</label>
+                      <input
+                        type="password"
+                        value={aiSettings.text_api_key || ""}
+                        onChange={(e) => setAiSettings({ ...aiSettings, text_api_key: e.target.value })}
+                        placeholder="sk-...（留空则沿用上面的 Key）"
+                        className="w-full px-3.5 py-2 rounded-xl bg-linen border border-sand text-xs font-mono text-charcoal"
+                      />
+                    </div>
+                    <p className="text-[11px] text-warmgray">
+                      衣物打标（看图）走上面的服务，推荐与对话改搭配走这里。
+                    </p>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -827,6 +942,23 @@ export default function ProfileAndSettingsView({
             </button>
           </div>
         </div>
+
+        <ApiKeyManager
+          refreshToken={keyListToken}
+          onApplied={(r) => {
+            if (r.ai_settings) setAiSettings(r.ai_settings);
+            setTestResult(null);
+            setTryOnCardKey((k) => k + 1);
+          }}
+        />
+
+        <TryOnSetupCard
+          key={tryOnCardKey}
+          bodyPhotos={formProfile.body_photos || []}
+          onSaved={() => setKeyListToken((t) => t + 1)}
+        />
+
+        <AccountSecurityCard />
       </div>
     </div>
   );

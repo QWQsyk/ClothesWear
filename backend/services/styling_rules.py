@@ -211,3 +211,75 @@ def evaluate(combo: List[Any], ctx: Dict[str, Any]) -> Tuple[float, List[str], L
         else:  # violations and zero-score suggestions both go to the reviewer
             bad.append(note)
     return total, good, bad
+
+
+_FEMALE_KEYWORDS = (
+    "高跟", "细跟", "猫跟", "坡跟", "玛丽珍", "芭蕾", "穆勒",
+    "半身裙", "百褶裙", "伞裙", "包臀裙", "a字裙", "连衣裙", "吊带裙", "碎花裙", "背带裙", "旗袍", "纱裙",
+    "吊带", "抹胸", "露脐", "露肩", "一字肩", "蕾丝", "荷叶边", "雪纺", "缎面半", "女款", "女装",
+)
+_MALE_KEYWORDS = ("男款", "男装", "男士", "领带", "商务男")
+
+
+def infer_target_gender(
+    name: str = "",
+    category: str = "",
+    sub_category: str = "",
+    ai_description: str = "",
+    style_tags: Optional[List[str]] = None,
+) -> str:
+    """Infer whether a garment is 'female', 'male', or 'unisex'."""
+    text = f"{name} {sub_category} {ai_description} {' '.join(style_tags or [])}".lower()
+    if any(k in text for k in _FEMALE_KEYWORDS):
+        return "female"
+    if category == "one_piece" and "工装连体" not in text:
+        return "female"
+    if any(k in text for k in _MALE_KEYWORDS):
+        return "male"
+    return "unisex"
+
+
+def resolve_profile_gender(profile: Any) -> str:
+    """Return 'male', 'female', or 'unisex' from UserProfile."""
+    g = (getattr(profile, "gender", None) or "").strip().lower()
+    if g in ("male", "female"):
+        return g
+    if g == "unisex":
+        # Check legacy gender_style only when gender wasn't explicitly chosen
+        style = getattr(profile, "gender_style", "") or ""
+        if "男" in style and "女" not in style:
+            return "male"
+        if "女" in style and "男" not in style and "中性" not in style:
+            return "female"
+        return "unisex"
+    style = getattr(profile, "gender_style", "") or ""
+    if "男" in style and "女" not in style:
+        return "male"
+    if "女" in style and "男" not in style and "中性" not in style:
+        return "female"
+    return "unisex"
+
+
+def filter_garments_by_gender(
+    garments: List[Any],
+    user_gender: str,
+    must_include_ids: Optional[List[int]] = None,
+) -> List[Any]:
+    """Filter out items incompatible with user's gender unless explicitly requested."""
+    if user_gender not in ("male", "female"):
+        return garments
+    must = set(must_include_ids or [])
+    out = []
+    for g in garments:
+        if g.id in must:
+            out.append(g)
+            continue
+        tg = (getattr(g, "target_gender", None) or "").strip().lower()
+        if not tg:
+            tg = infer_target_gender(g.name, g.category, g.sub_category, g.ai_description, g.style_tags)
+        if user_gender == "male" and tg == "female":
+            continue
+        if user_gender == "female" and tg == "male":
+            continue
+        out.append(g)
+    return out

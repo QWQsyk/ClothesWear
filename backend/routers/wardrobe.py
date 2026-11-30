@@ -13,6 +13,9 @@ from ..database import BASE_DIR, get_db
 from ..models import AISettings, Garment
 from ..schemas import GarmentBase, GarmentResponse, GarmentUpdate
 from ..seed_demo import ensure_default_records
+from ..services.platform import effective_ai_settings
+from ..services.image_access import ensure_viewable
+from ..services.uploads import check_garment_count, check_storage, read_image_upload
 from ..services.ai_engine import analyze_garment_with_ai
 from ..services.image_proc import (
     extract_manual_garment,
@@ -117,14 +120,14 @@ async def analyze_upload(
     - Extracts accurate foreground colors per garment mask
     - Optionally enriches via configured Vision LLM (Cloud OpenAI-compatible or Local Ollama)
     """
-    file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(status_code=400, detail="上传文件为空")
+    file_bytes = await read_image_upload(file)
+    check_storage(db)
+    check_garment_count(db)
 
     img_result = process_uploaded_garment_image(
         file_bytes, file.filename or "garment.png"
     )
-    settings = db.query(AISettings).first() or AISettings()
+    settings, _ = effective_ai_settings(db)
 
     segmented_items = img_result.get("segmented_items", [])
 
@@ -176,7 +179,7 @@ def _merge_ai_tags(item: Dict[str, Any], ai_tags: Dict[str, Any]) -> None:
         item["ai_source"] = item.get("ai_source") or "FASHN SegFormer-B4 + LaMa-ONNX"
         return
     for k in ("name", "category", "sub_category", "material", "fit_type", "seasons",
-              "temp_min", "temp_max", "style_tags", "occasions", "ai_description"):
+              "temp_min", "temp_max", "style_tags", "occasions", "ai_description", "target_gender"):
         if ai_tags.get(k):
             item[k] = ai_tags[k]
     item["ai_source"] = ai_tags.get("ai_source")
@@ -199,7 +202,8 @@ class SegmentRequest(BaseModel):
     variant: int = 0
 
 
-def _check_segment_request(req: SegmentRequest) -> List[Dict[str, Any]]:
+def _check_segment_request(req: SegmentRequest, db: Session) -> List[Dict[str, Any]]:
+    ensure_viewable(db, req.original_image_path)
     if not sam_available():
         raise HTTPException(status_code=503, detail="点选分割模型未安装，请运行 python -m backend.download_models")
     pts = [p.model_dump() for p in req.points][:24]
@@ -213,21 +217,22 @@ def _check_segment_request(req: SegmentRequest) -> List[Dict[str, Any]]:
 
 
 @router.post("/segment/preview")
-async def segment_preview(req: SegmentRequest) -> Dict[str, Any]:
+async def segment_preview(req: SegmentRequest, db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Live mask preview for point-click segmentation (MobileSAM)."""
-    pts = _check_segment_request(req)
+    pts = _check_segment_request(req, db)
     return await run_in_threadpool(sam_preview_png, req.original_image_path, pts, req.variant)
 
 
 @router.post("/segment/extract")
 async def segment_extract(req: SegmentRequest, db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Turn a point-click selection into a new segmented item (cutout + colours + AI tags)."""
-    pts = _check_segment_request(req)
+    pts = _check_segment_request(req, db)
+    check_storage(db)
     try:
         item = await run_in_threadpool(extract_manual_garment, req.original_image_path, pts, req.variant)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    settings = db.query(AISettings).first() or AISettings()
+    settings, _ = effective_ai_settings(db)
     if settings.active_provider == "local_ollama" or (settings.openai_api_key or "").strip():
         cut = BASE_DIR / "data" / item["cutout_image_path"].lstrip("/")
         ai_tags = await analyze_garment_with_ai(
@@ -242,6 +247,20 @@ def create_garment(
     payload: GarmentCreatePayload,
     db: Session = Depends(get_db),
 ):
+    from ..services.styling_rules import infer_target_gender
+
+    ensure_viewable(db, payload.original_image_path)
+    ensure_viewable(db, payload.cutout_image_path)
+    check_garment_count(db)
+    tg = (payload.target_gender or "").strip().lower()
+    if tg not in ("male", "female", "unisex"):
+        tg = infer_target_gender(
+            payload.name,
+            payload.category,
+            payload.sub_category or "",
+            payload.ai_description or "",
+            payload.style_tags or [],
+        )
     garment = Garment(
         name=payload.name,
         category=payload.category,
@@ -264,6 +283,7 @@ def create_garment(
         ai_description=payload.ai_description or "",
         is_favorite=bool(payload.is_favorite),
         is_demo=False,
+        target_gender=tg,
     )
     db.add(garment)
     db.commit()

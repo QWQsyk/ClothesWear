@@ -369,4 +369,9 @@ def import_boutique_wardrobe() -> int:
 
 
 if __name__ == "__main__":
-    import_boutique_wardrobe()
+    try:
+        from backend.auth import script_scope
+    except ImportError:  # run as a module: python -m backend.xxx
+        from .auth import script_scope
+    with script_scope():
+        import_boutique_wardrobe()

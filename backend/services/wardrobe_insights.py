@@ -27,6 +27,48 @@ def _family(name: str) -> str:
     return _color_family(name or "")
 
 
+_NEUTRAL = {"white", "grey", "black", "beige", "brown"}
+# a representative colour name per family, used in shopping suggestions
+FAMILY_EXAMPLE = {
+    "black": "黑色", "grey": "灰色", "white": "白色/米白", "beige": "卡其/米杏", "brown": "驼色/棕色",
+    "blue": "牛仔蓝/藏青", "green": "橄榄绿", "red": "酒红", "pink": "粉色", "yellow": "暖黄", "purple": "灰紫",
+}
+
+
+def _pair(c: str, t: str) -> float:
+    """How easily a piece of family c combines with one of family t."""
+    if c == t:
+        return 0.7 if c in ("white", "beige") else 0.9  # tonal works, but all-pale reads washed out
+    if c in _NEUTRAL or t in _NEUTRAL or {c, t} <= {"blue", "white", "grey", "black", "beige"}:
+        return 1.0
+    return 0.3
+
+
+def best_colors_for(garments: List[Garment], partner_cats, own_cat: str, k: int = 2) -> List[str]:
+    """Colour families that pair with the most partner pieces and aren't already common in own_cat."""
+    partners = [_family(g.primary_color) for g in garments if g.category in partner_cats]
+    owned = Counter(_family(g.primary_color) for g in garments if g.category == own_cat)
+    cands = list(FAMILY_EXAMPLE)
+    scored = sorted(
+        cands,
+        key=lambda c: -(sum(_pair(c, t) for t in partners) - 0.6 * owned.get(c, 0) * max(1, len(partners)) / 10
+                        + (0.5 if c in _NEUTRAL or c == "blue" else 0)),
+    )
+    return scored[:k]
+
+
+def _missing_types(garments: List[Garment], cat: str, types: List[tuple]) -> List[str]:
+    text = " ".join(f"{g.name} {g.sub_category or ''}" for g in garments if g.category == cat)
+    return [label for label, kws in types if not any(k in text for k in kws)]
+
+
+_BOTTOM_TYPES = [("直筒牛仔裤", ("牛仔",)), ("垂感西装裤", ("西装裤", "西裤", "烟管")),
+                 ("阔腿裤", ("阔腿",)), ("半身裙", ("半身裙", "百褶", "A字裙", "伞裙"))]
+_SHOE_TYPES = [("休闲板鞋/运动鞋", ("板鞋", "运动鞋", "德训", "跑鞋", "帆布鞋", "老爹鞋")),
+               ("通勤正式鞋（乐福鞋/浅口鞋）", ("乐福", "浅口", "高跟", "玛丽珍", "牛津")),
+               ("防雨防寒的靴子", ("靴",))]
+
+
 def diagnose(garments: List[Garment], today: datetime = None) -> List[Dict[str, Any]]:
     today = today or datetime.now()
     out: List[Dict[str, Any]] = []
@@ -39,21 +81,31 @@ def diagnose(garments: List[Garment], today: datetime = None) -> List[Dict[str, 
     # 1. Category balance
     uppers = cats["tops"] + cats["one_piece"]
     if cats["bottoms"] and uppers / max(1, cats["bottoms"]) > 2.5:
+        colors = best_colors_for(garments, ("tops", "outerwear"), "bottoms")
+        kinds = _missing_types(garments, "bottoms", _BOTTOM_TYPES)[:2] or ["直筒裤"]
         out.append({"level": "warn", "title": "下装偏少",
-                    "detail": f"上衣 {uppers} 件，下装只有 {cats['bottoms']} 件，搭配时下装会频繁重复。补 1–2 条百搭下装性价比最高。"})
+                    "detail": f"上衣 {uppers} 件，下装只有 {cats['bottoms']} 件，搭配时下装会频繁重复。补 1–2 条百搭下装性价比最高。",
+                    "suggestion": f"优先买 {FAMILY_EXAMPLE[colors[0]]} 或 {FAMILY_EXAMPLE[colors[1]]} 的{'、'.join(kinds)}：和你现有上衣能搭的组合最多。"})
     if cats["shoes"] < 3:
+        kinds = _missing_types(garments, "shoes", _SHOE_TYPES) or ["一双百搭休闲鞋"]
+        colors = best_colors_for(garments, ("tops", "bottoms", "outerwear", "one_piece"), "shoes")
         out.append({"level": "warn", "title": "鞋履太少",
-                    "detail": f"只有 {cats['shoes']} 双鞋，建议至少有一双休闲、一双正式、一双适合雨天的。"})
+                    "detail": f"只有 {cats['shoes']} 双鞋，建议至少有一双休闲、一双正式、一双适合雨天的。",
+                    "suggestion": f"还缺：{'、'.join(kinds)}。颜色选 {FAMILY_EXAMPLE[colors[0]]} 最好搭。"})
     if cats["outerwear"] == 0:
-        out.append({"level": "warn", "title": "没有外套", "detail": "降温或早晚温差大时推荐只能靠内搭。"})
+        colors = best_colors_for(garments, ("tops", "bottoms", "one_piece"), "outerwear")
+        out.append({"level": "warn", "title": "没有外套", "detail": "降温或早晚温差大时推荐只能靠内搭。",
+                    "suggestion": f"先买一件 {FAMILY_EXAMPLE[colors[0]]} 的风衣或夹克，春秋两季都能用。"})
 
     # 2. Temperature coverage
     outers = [g for g in garments if g.category == "outerwear"]
     if outers:
         coldest = min((g.temp_min if g.temp_min is not None else 10) for g in outers)
         if coldest > 0:
+            colors = best_colors_for(garments, ("tops", "bottoms", "one_piece"), "outerwear")
             out.append({"level": "warn", "title": "缺适合 0°C 以下的外套",
-                        "detail": f"现有外套最低只适合 {coldest}°C，真正的冬天（0°C 以下）需要一件羽绒服或厚呢大衣。"})
+                        "detail": f"现有外套最低只适合 {coldest}°C，真正的冬天（0°C 以下）需要一件羽绒服或厚呢大衣。",
+                        "suggestion": f"选 {FAMILY_EXAMPLE[colors[0]]} 或 {FAMILY_EXAMPLE[colors[1]]} 的及膝羽绒服 / 厚呢大衣，和你的大部分衣服都能搭。"})
     hot_tops = [g for g in garments if g.category in ("tops", "one_piece") and (g.temp_max or 0) >= 30]
     if len(hot_tops) < 3:
         out.append({"level": "info", "title": "盛夏单品不多",
@@ -65,8 +117,11 @@ def diagnose(garments: List[Garment], today: datetime = None) -> List[Dict[str, 
     if clothing:
         fam, cnt = fams.most_common(1)[0]
         if cnt / len(clothing) >= 0.4 and len(clothing) >= 8:
+            accents = [c for c in ("blue", "green", "red", "brown", "yellow", "pink")
+                       if c != fam and not fams.get(c)][:2] or ["blue"]
             out.append({"level": "info", "title": f"颜色集中在{FAMILY_CN.get(fam, fam)}",
-                        "detail": f"{cnt}/{len(clothing)} 件衣服是{FAMILY_CN.get(fam, fam)}。整体统一好搭，但缺少点缀色，可以考虑一两件有颜色的单品做焦点。"})
+                        "detail": f"{cnt}/{len(clothing)} 件衣服是{FAMILY_CN.get(fam, fam)}。整体统一好搭，但缺少点缀色，可以考虑一两件有颜色的单品做焦点。",
+                        "suggestion": f"试试 {'或'.join(FAMILY_EXAMPLE[c] for c in accents)} 的针织衫、围巾或包，小面积点缀最安全。"})
 
     # 4. Near-duplicates: same category + colour family + sub-category
     groups: Dict[tuple, List[Garment]] = defaultdict(list)

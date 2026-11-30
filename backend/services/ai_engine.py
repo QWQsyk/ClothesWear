@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import random
 import re
 import uuid
 from pathlib import Path
@@ -10,9 +11,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from PIL import Image, ImageDraw, ImageFont
 
+from . import style_embed
 from ..database import BASE_DIR, IMAGES_DIR
+from .image_access import own_image
 from ..models import AISettings, Garment, Outfit, UserProfile
 from .preferences import pair_score
+from .styling_rules import filter_garments_by_gender, infer_target_gender, resolve_profile_gender
 
 
 def _encode_image_base64(image_rel_path: str) -> Optional[str]:
@@ -195,10 +199,13 @@ async def call_llm(
             return None
 
     # Default: Cloud OpenAI-Compatible API
-    if not settings.openai_api_key or not settings.openai_api_key.strip():
+    base_url, api_key = (settings.openai_base_url or "").rstrip("/"), (settings.openai_api_key or "").strip()
+    split_text = not image_b64 and (getattr(settings, "text_base_url", "") or "").strip()
+    if split_text:  # text model on its own service (e.g. DeepSeek), vision stays on the main one
+        base_url = settings.text_base_url.strip().rstrip("/")
+        api_key = (settings.text_api_key or "").strip() or api_key
+    if not api_key:
         return None
-
-    base_url = settings.openai_base_url.rstrip("/")
     model = settings.openai_vision_model if image_b64 else (settings.openai_text_model or settings.openai_vision_model)
 
     if image_b64:
@@ -220,8 +227,11 @@ async def call_llm(
         ],
         "temperature": 0.5,
     }
+    if "api.deepseek.com" in base_url:
+        # DeepSeek models think by default: slower, and temperature is ignored. Outfit picking doesn't need it.
+        payload["thinking"] = {"type": "disabled"}
     headers = {
-        "Authorization": f"Bearer {settings.openai_api_key.strip()}",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
     try:
@@ -359,6 +369,16 @@ def _normalize_garment_attrs(parsed: Dict[str, Any], pixel_colors: Dict[str, str
     if hi - lo < min_span:
         hi = lo + min_span
     parsed["temp_min"], parsed["temp_max"] = lo, hi
+    tg = str(parsed.get("target_gender") or "").strip().lower()
+    if tg not in ("male", "female", "unisex"):
+        tg = infer_target_gender(
+            name=str(parsed.get("name") or ""),
+            category=str(cat or ""),
+            sub_category=str(parsed.get("sub_category") or ""),
+            ai_description=str(parsed.get("ai_description") or ""),
+            style_tags=parsed.get("style_tags"),
+        )
+    parsed["target_gender"] = tg
     return parsed
 
 
@@ -459,6 +479,7 @@ async def analyze_garment_with_ai(
         "style_tags": ["极简智性 (Clean Fit)", "松弛感", "日常百搭"],
         "occasions": ["日常通勤", "周末休闲", "约会看展"],
         "ai_description": f"以{p_color}（{c_temp}）为主基调的{sub}，剪裁{fit}，适合与中性色或同色系深浅单品做层次搭配。",
+        "target_gender": infer_target_gender(f"{p_color}{sub}", cat, sub),
         "ai_source": "local_smart_extractor",
     }
 
@@ -504,7 +525,13 @@ async def generate_stylist_outfits(
     t_max = weather.get("temp_max", 21)
     avg_temp = (t_min + t_max) / 2.0
     temp_diff = t_max - t_min
-    need_outerwear = avg_temp < 22 or temp_diff >= 7
+    # a wide day/night spread only calls for a coat when the morning is actually cool
+    need_outerwear = avg_temp < 22 or (temp_diff >= 7 and t_min < 20)
+
+    user_gender = resolve_profile_gender(profile)
+    gender_filtered = filter_garments_by_gender(garments, user_gender, must_include_ids)
+    if len(gender_filtered) >= 2:
+        garments = gender_filtered
 
     garment_map = {g.id: g for g in garments}
 
@@ -552,28 +579,45 @@ async def generate_stylist_outfits(
                 return None
             sc, notes = _score_combo(combo, item_scores, targets, need_outerwear, profile, weather, occasion)
             sc += _learned_pair_bonus(preferences, ids)
-            return sc, notes.get("temp_penalty", 0)
+            return sc, notes.get("temp_penalty", 0), notes
 
-        # Swap pool: the best few weather-appropriate items per category
+        # Wardrobe pool the stylist may swap from or compose freely with: the
+        # weather-appropriate items per category, ranked, plus a random few so
+        # less-worn pieces get a chance too.
+        rng = random.Random()
         swap_pool: List[Garment] = []
-        for cat in ("tops", "outerwear", "bottoms", "one_piece", "shoes", "accessories"):
-            items = [g for g in garments if g.category == cat]
-            items.sort(key=lambda g: -(item_scores[g.id] - 2.5 * _temp_penalty(
-                g, targets["outer"] if cat == "outerwear" else targets["other"])))
-            swap_pool.extend(items[:4])
+        for cat, k in (("tops", 8), ("outerwear", 6), ("bottoms", 8), ("one_piece", 4),
+                       ("shoes", 6), ("accessories", 6)):
+            target = targets["outer"] if cat == "outerwear" else targets["other"]
+            items = [g for g in garments if g.category == cat and _temp_penalty(g, target) <= 4]
+            items.sort(key=lambda g: -(item_scores[g.id] - 2.5 * _temp_penalty(g, target)))
+            head, rest = items[: k - 2], items[k - 2:]
+            swap_pool.extend(head + rng.sample(rest, min(2, len(rest))))
 
         parsed_looks = await _llm_pick_and_write(
             candidates, garment_map, profile, weather, occasion, mood, settings,
             swap_pool=swap_pool, rescore=rescore, preferences=preferences,
+            must_include_ids=must_include_ids,
         )
+        if parsed_looks and swap_pool and not any(l.get("source") == "stylist" for l in parsed_looks):
+            # The picker copied the rule candidates: ask once more, only for an original look
+            taken = {frozenset(c["garment_ids"]) for c in candidates} | {frozenset(l["garment_ids"]) for l in parsed_looks}
+            free = await _llm_free_look(
+                swap_pool, taken, garment_map, profile, weather, occasion, mood, settings,
+                rescore, candidates, must_include_ids, parsed_looks,
+            )
+            if free:
+                parsed_looks = parsed_looks[:2] + [free]
     # Top up with the rule engine's own picks if the LLM returned too few
-    chosen_ids = {tuple(l["garment_ids"]) for l in parsed_looks}
-    for d in default_looks:
+    def _clothes(l):
+        return {i for i in l["garment_ids"] if i in garment_map and garment_map[i].category != "accessories"}
+
+    top_up = default_looks + [c for c in candidates if c not in default_looks]
+    for d in top_up:
         if len(parsed_looks) >= len(default_looks):
             break
-        if tuple(d["garment_ids"]) not in chosen_ids:
+        if all(len(_clothes(d) - _clothes(l)) >= 2 for l in parsed_looks):
             parsed_looks.append(d)
-            chosen_ids.add(tuple(d["garment_ids"]))
 
     for i, look in enumerate(parsed_looks):
         look["title"] = re.sub(r"^Look\s*[\dNn]+", f"Look {i + 1:02d}", str(look.get("title", "")))
@@ -627,6 +671,8 @@ async def generate_stylist_outfits(
                 "rule_bad": look.get("rule_bad", []),
                 "review": look.get("review", ""),
                 "swapped": look.get("swapped"),
+                "source": look.get("source", "rules"),
+                "theme": look.get("theme", ""),
             }
         )
 
@@ -704,6 +750,14 @@ def _strip_tag(tag: str) -> str:
     return re.split(r"[\s(（]", tag or "", maxsplit=1)[0]
 
 
+def _tag_match(a: str, b: str) -> bool:
+    """'法式松弛' matches '法式松弛感', '极简智性' matches '极简智性 (Clean Fit)'."""
+    a, b = (a or "").strip(), (b or "").strip()
+    if len(a) < 2 or len(b) < 2:
+        return False
+    return a == b or a in b or b in a
+
+
 def _item_pref_score(
     g: Garment,
     profile: UserProfile,
@@ -734,12 +788,131 @@ def _item_pref_score(
         score -= 2.5 * (max(0, lo - f) + max(0, f - hi))
     preferred = {_strip_tag(t) for t in (profile.preferred_styles or [])}
     tags = {_strip_tag(t) for t in (g.style_tags or [])}
-    score += 1.5 * len(preferred & tags)
+    score += 1.5 * sum(1 for p in preferred if any(_tag_match(p, t) for t in tags))
     if mood:
         blob = f"{g.name}{g.sub_category}{g.material}{''.join(g.style_tags or [])}{g.primary_color}"
         score += 2.0 * sum(1 for t in tags if t and t in mood)
         score += 1.0 * sum(1 for kw in re.findall(r"[一-鿿]{2}", mood) if kw in blob)
     return score
+
+
+async def _llm_free_look(
+    pool: List[Garment],
+    taken: set,
+    garment_map: Dict[int, Garment],
+    profile: UserProfile,
+    weather: Dict[str, Any],
+    occasion: str,
+    mood: str,
+    settings: AISettings,
+    rescore,
+    candidates: List[Dict[str, Any]],
+    must_include_ids: List[int],
+    chosen: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Second, narrower ask: one original look that differs from everything already shown."""
+    t_min, t_max = weather.get("temp_min", 13), weather.get("temp_max", 21)
+    shown = "\n".join(
+        "- " + " + ".join(garment_map[i].name for i in l["garment_ids"] if i in garment_map) for l in chosen
+    )
+    must = "、".join(garment_map[i].name for i in must_include_ids if i in garment_map)
+    system_prompt = (
+        "你是有鲜明个人风格的造型师。用户已经看到几套稳妥的搭配，现在请你只用给定单品，"
+        "搭一套有明确主题、让人眼前一亮的方案：可以是一个亮点色、意想不到的材质对比、"
+        "风格混搭或同色系深浅叠穿。必须适合当天气温和场合，只返回 JSON 对象。气温提示：外套早晚穿、中午可脱，所以外套里面的内搭要适合白天最高温，不要在外套里再穿很厚的毛衣。"
+    )
+    user_prompt = f"""【用户】{profile.gender_style}，{profile.height_cm}cm，{profile.body_shape}，肤色：{profile.skin_tone}；偏好：{'、'.join(profile.preferred_styles or [])}；避雷：{profile.avoid_elements}
+【明天】{t_min}~{t_max}°C {weather.get('weather_desc', '')}；场合：{occasion}；心情：{mood or '无'}{('；必须包含：' + must) if must else ''}
+【已展示过的搭配（不要重复，至少换掉其中 2 件）】
+{shown}
+【可用单品】
+{chr(10).join(f"[{g.id}]" + _garment_line(g) for g in pool)}
+
+返回：{{"items": [单品ID：一件上衣+一件下装或一件连衣裙，可加外套、鞋，配饰最多两件], "theme": "一句话创意主题",
+"title": "6-14字杂志感标题", "subtitle": "20字内", "styling_reason": "60-90字", "proportion_analysis": "40-60字",
+"styling_tips": "30-50字", "fit_score": 1到10}}"""
+    raw = await call_llm(system_prompt, user_prompt, settings)
+    if not raw:
+        return None
+    try:
+        data = _extract_json_block(raw)
+    except Exception:
+        return None
+    if isinstance(data, list):
+        data = data[0] if data else None
+    if not isinstance(data, dict):
+        return None
+    pool_ids = {g.id for g in pool}
+    best_rule = candidates[0]["rule_score"]
+    best_pen = min(c.get("temp_penalty", 0) for c in candidates)
+    return _accept_free_look(data, garment_map, pool_ids, rescore, best_rule, best_pen, must_include_ids, taken)
+
+
+def _accept_free_look(
+    item: Dict[str, Any],
+    garment_map: Dict[int, Garment],
+    pool_ids: set,
+    rescore,
+    best_rule: float,
+    best_pen: float,
+    must_include_ids: List[int],
+    taken: set,
+) -> Optional[Dict[str, Any]]:
+    """Validate a look the LLM composed itself; the rule engine keeps the veto on
+    warmth, completeness and must-include, but allows a wider quality gap than
+    for swaps so creative pairings that the scoring under-rates can survive."""
+    ids: List[int] = []
+    for v in item.get("items") or []:
+        try:
+            gid = int(v.get("id") if isinstance(v, dict) else v)
+        except (TypeError, ValueError):
+            return None
+        if gid not in garment_map or gid not in pool_ids or gid in ids:
+            return None
+        ids.append(gid)
+    cats = [garment_map[i].category for i in ids]
+    if any(cats.count(c) > (2 if c == "accessories" else 1) for c in set(cats)) \
+            or not set(must_include_ids) <= set(ids):
+        return None
+    if "one_piece" in cats and ("tops" in cats or "bottoms" in cats):
+        return None
+    if any(len(set(ids) - t) < 2 for t in taken):
+        return None  # too close to a look already shown
+    res = rescore(ids)
+    if not res:
+        return None
+    sc, pen, notes = res
+    if pen > best_pen + 5 or sc < best_rule - 20:
+        return None
+    try:
+        fit = max(1, min(10, int(item.get("fit_score", 8))))
+    except (TypeError, ValueError):
+        fit = 8
+    look: Dict[str, Any] = {
+        "garment_ids": ids,
+        "rule_score": round(sc, 1),
+        "rule_good": notes.get("rule_good", []),
+        "rule_bad": notes.get("rule_bad", []),
+        "temp_penalty": round(pen, 1),
+        "review": str(item.get("review") or ""),
+        "source": "stylist",
+        "theme": str(item.get("theme") or "").strip(),
+        "title": "Look 0N · 造型师提案",
+        "subtitle": "",
+        "styling_reason": "",
+        "proportion_analysis": "",
+        "styling_tips": "",
+    }
+    for k in ("title", "subtitle", "styling_reason", "proportion_analysis", "styling_tips"):
+        v = item.get(k)
+        if isinstance(v, str) and v.strip():
+            look[k] = v.strip()
+    if not look["subtitle"]:
+        look["subtitle"] = look["theme"]
+    if not str(look["title"]).startswith("Look"):
+        look["title"] = f"Look 0N · {look['title']}"
+    look["aesthetic_score"] = int(max(80, min(98, 90 - (best_rule - sc) * 0.5 + (fit - 7) * 2)))
+    return look
 
 
 def _score_combo(
@@ -931,6 +1104,7 @@ def _look_title(i: int, combo: List[Garment], notes: Dict[str, Any]) -> Tuple[st
 def _garment_line(g: Garment) -> str:
     return (
         f"{g.name}（{g.sub_category or g.category}，{g.primary_color}，{g.material}，{g.fit_type}，"
+        f"适温{g.temp_min if g.temp_min is not None else '?'}~{g.temp_max if g.temp_max is not None else '?'}°C，"
         f"风格:{'/'.join(_strip_tag(t) for t in (g.style_tags or []))}）"
     )
 
@@ -946,6 +1120,7 @@ async def _llm_pick_and_write(
     swap_pool: Optional[List[Garment]] = None,
     rescore=None,
     preferences: Optional[Dict[str, Any]] = None,
+    must_include_ids: Optional[List[int]] = None,
 ) -> List[Dict[str, Any]]:
     t_min, t_max = weather.get("temp_min", 13), weather.get("temp_max", 21)
     taste = ""
@@ -964,11 +1139,16 @@ async def _llm_pick_and_write(
         lines.append(f"C{idx}（规则评分 {c['rule_score']}）：{items}\n    ✓ {good}\n    ✗ {bad}")
     pool_lines = [f"[{g.id}]" + _garment_line(g) for g in (swap_pool or [])]
 
-    want = min(3, len(candidates))
+    want = 3
+    free_ok = rescore is not None and bool(swap_pool)
     system_prompt = (
         "你是国际时装杂志的造型总监。系统已按气温和造型规则从用户衣橱筛出候选搭配，"
         "并标出了每套满足（✓）和违反（✗）的专业法则。请按下面的评审清单逐项审查，挑出最好的方案，"
-        "必要时从「可替换单品池」换掉一件来修正问题，再写造型解析。\n"
+        "必要时从「可替换单品池」换掉一件来修正问题，再写造型解析。"
+        + ("规则候选偏保守；你还应该用「可替换单品池」里的单品自由组合至少一套有明确主题、"
+           "有新意的搭配（比如一个亮点色、意想不到的材质或风格混搭），但仍要符合天气和场合。气温提示：外套早晚穿、中午可脱，所以外套里面的内搭要适合白天最高温，不要在外套里再穿很厚的毛衣。"
+           if free_ok else "")
+        + "\n"
         "【评审清单】\n"
         "1. 比例：上下身是否接近 1:2（短上衣/高腰下装/塞衣角），避免 1:1 平分；宽松与合身是否搭配\n"
         "2. 配色：是否有明确主色（约六成）+ 辅色（约三成）+ 点缀（约一成）；鞋包是否与服装呼应\n"
@@ -990,10 +1170,13 @@ async def _llm_pick_and_write(
 【可替换单品池】（均适合明天气温）
 {chr(10).join(pool_lines) or '无'}
 
-请挑选 {want} 套互不相同的候选（优先贴合场合与心情，其次参考规则评分），按推荐顺序返回：
+请给出 {want} 套互不相同的方案（优先贴合场合与心情，其次参考规则评分），按推荐顺序返回。
+{"前 2 项从候选里选（写 candidate）；第 3 项必须是你的自由搭配：不写 candidate，用 items 列出单品ID（一件上衣+一件下装或一件连衣裙，可加外套、鞋，每个品类最多一件，配饰最多两件），且至少有 2 件单品和任何一套候选都不同，不要照抄候选。" if free_ok else ""}
 [
   {{
-    "candidate": "C编号",
+    "candidate": "C编号"（自由搭配时省略）,
+    "items": [自由搭配时的单品ID列表，否则省略],
+    "theme": "自由搭配时用一句话说明创意主题，否则省略",
     "review": "按清单指出这套最主要的 1-2 个问题（没有问题写「无」）",
     "swap": {{"out": 要换掉的单品ID, "in": 替换池里同品类单品ID}} 或 null（只在能明显改善时才换）,
     "title": "Look 0N · 6-14字杂志感标题",
@@ -1019,8 +1202,29 @@ async def _llm_pick_and_write(
     looks: List[Dict[str, Any]] = []
     used = set()
     best_rule = candidates[0]["rule_score"]
+    best_pen = min(c.get("temp_penalty", 0) for c in candidates)
+    pool_ids = {g.id for g in (swap_pool or [])} | {i for c in candidates for i in c["garment_ids"]}
+    seen_sets = set()
     for item in data:
         if not isinstance(item, dict):
+            continue
+        if not item.get("candidate") and isinstance(item.get("items"), list):
+            # the model sometimes restates a candidate as an item list: treat it as that pick
+            try:
+                as_set = frozenset(int(v.get("id") if isinstance(v, dict) else v) for v in item["items"])
+            except (TypeError, ValueError):
+                as_set = frozenset()
+            same = next((i for i, c in enumerate(candidates) if frozenset(c["garment_ids"]) == as_set), None)
+            if same is not None:
+                item = {**item, "candidate": f"C{same + 1}"}
+        if free_ok and not item.get("candidate") and isinstance(item.get("items"), list):
+            look = _accept_free_look(item, garment_map, pool_ids, rescore, best_rule, best_pen,
+                                     must_include_ids or [], seen_sets | {frozenset(c["garment_ids"]) for c in candidates})
+            if look:
+                seen_sets.add(frozenset(look["garment_ids"]))
+                looks.append(look)
+                if len(looks) >= 3:
+                    break
             continue
         m = re.search(r"\d+", str(item.get("candidate", "")))
         if not m:
@@ -1049,7 +1253,8 @@ async def _llm_pick_and_write(
                 new_ids = [in_id if g == out_id else g for g in ids]
                 res = rescore(new_ids)
                 # accept only if it doesn't trade warmth or overall quality for the LLM's taste
-                if res and res[1] <= cand.get("temp_penalty", 0) + 2 and res[0] >= cand["rule_score"] - 3:
+                if res and res[1] <= cand.get("temp_penalty", 0) + 2 and res[0] >= cand["rule_score"] - 3 \
+                        and frozenset(new_ids) not in seen_sets:
                     look["garment_ids"] = new_ids
                     look["rule_score"] = round(res[0], 1)
                     look["swapped"] = {"out": out_id, "in": in_id}
@@ -1065,6 +1270,9 @@ async def _llm_pick_and_write(
             fit = 8
         # Blend rule quality (hard constraints) with LLM fit (occasion/mood)
         look["aesthetic_score"] = int(max(80, min(98, 90 - (best_rule - cand["rule_score"]) * 0.5 + (fit - 7) * 2)))
+        if frozenset(look["garment_ids"]) in seen_sets:
+            continue
+        seen_sets.add(frozenset(look["garment_ids"]))
         looks.append(look)
         if len(looks) >= 3:
             break
@@ -1076,12 +1284,30 @@ async def _llm_pick_and_write(
 
 
 def _learned_item_bonus(preferences: Optional[Dict[str, Any]], garment_id: int) -> float:
-    """Taste learned from 👍/👎, scheduling and chat swaps (see services/preferences.py)."""
-    return 2.5 * ((preferences or {}).get("item") or {}).get(garment_id, 0.0)
+    prefs = preferences or {}
+    bonus = 2.5 * (prefs.get("item") or {}).get(garment_id, 0.0)
+    # FashionCLIP: closeness to the preferred styles and to liked items (0 when unavailable)
+    bonus += ((prefs.get("style") or {}).get("item") or {}).get(garment_id, 0.0)
+    # one cap over all learned signals together: stacked "liked" bonuses made a few
+    # favourites win every look regardless of weather or occasion
+    bonus = max(-6.0, min(3.0, bonus))
+    # items shown in many recent proposals lose a little, so the same piece doesn't dominate
+    bonus -= 1.2 * min(4, (prefs.get("recent_items") or {}).get(garment_id, 0))
+    return bonus
 
 
 def _learned_pair_bonus(preferences: Optional[Dict[str, Any]], ids: List[int]) -> float:
-    return 1.5 * pair_score(((preferences or {}).get("pair") or {}), ids)
+    prefs = preferences or {}
+    # pair feedback sums over every pair in the look (up to ~10), so cap the total
+    learned = max(-6.0, min(10.0, 1.5 * pair_score((prefs.get("pair") or {}), ids)))
+    return learned + style_embed.pair_bonus(prefs.get("style"), ids)
+
+
+def _accent_count(combo: List[Garment]) -> int:
+    """Coloured families in the look; denim blue counts as a neutral here."""
+    return len({_color_family(g.primary_color) for g in combo
+                if g.category != "accessories" and not any(k in (g.name or "") for k in ("牛仔", "丹宁"))}
+               - _NEUTRAL_FAMILIES)
 
 
 def _rule_based_aesthetic_looks(
@@ -1097,6 +1323,7 @@ def _rule_based_aesthetic_looks(
     max_looks: int = 3,
     max_gap: float = 15,
     preferences: Optional[Dict[str, Any]] = None,
+    seed: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """
     Offline engine: enumerate top+bottom(/one-piece)+outer+shoes(+accessory)
@@ -1124,15 +1351,48 @@ def _rule_based_aesthetic_looks(
             )
         return _temp_penalty(g, targets["other"])
 
-    def pool(cat: str, k: int = 8) -> List[Garment]:
+    rng = random.Random(seed)
+
+    def pool(cat: str, k: int = 8, explore: int = 4) -> List[Garment]:
         items = [g for g in garments if g.category == cat]
         fit = [g for g in items if best_case_penalty(g) <= 6 or g.id in must_include_ids]
         items = fit or items  # never empty a category just because of weather
         items.sort(key=lambda g: (-(item_scores[g.id] - 2.5 * best_case_penalty(g)), g.id))
-        return items[:k]
+        head, rest = items[:k], items[k:]
+        # plus a few random weather-appropriate pieces, so the rest of the wardrobe gets a chance
+        return head + rng.sample(rest, min(explore, len(rest)))
 
-    tops, bottoms, onepieces = pool("tops"), pool("bottoms"), pool("one_piece")
-    outers, shoes, accs = pool("outerwear"), pool("shoes"), pool("accessories", 6)
+    # top-scored head + random explore picks; sizes keep enumeration ~25k combos
+    tops, bottoms, onepieces = pool("tops", 6, 3), pool("bottoms", 6, 3), pool("one_piece", 4, 2)
+    outers, shoes, accs = pool("outerwear", 5, 2), pool("shoes", 4, 2), pool("accessories", 3, 2)
+
+    # Hero pieces: a few weather-appropriate items that rarely get the spotlight
+    # (coloured, little worn, not shown lately, still on-style). One look is built
+    # around one of them so every set of three has a clear, non-default focal piece.
+    pools = {"tops": tops, "bottoms": bottoms, "one_piece": onepieces, "outerwear": outers, "shoes": shoes}
+    recent = (preferences or {}).get("recent_items") or {}
+    # learned colour appetite: 0 = neutral-only taste, 1 = default, up to 1.5 = loves colour
+    accent_scale = max(0.0, min(1.5, 1.0 + float((preferences or {}).get("accent_pref", 0.0))))
+    style_item = ((preferences or {}).get("style") or {}).get("item") or {}
+
+    def hero_weight(g: Garment) -> float:
+        w = 1.0
+        if _color_family(g.primary_color) not in _NEUTRAL_FAMILIES:
+            w += 2.0 * accent_scale
+        w += 1.5 / (1 + (g.wear_count or 0))
+        w += max(0.0, style_item.get(g.id, 0.0))
+        return w / (1 + recent.get(g.id, 0))
+
+    hero_cands = [g for g in garments if g.category in pools and best_case_penalty(g) <= 3
+                  and g.id not in must_include_ids and item_scores[g.id] > -4]
+    heroes: List[Garment] = []
+    while hero_cands and len(heroes) < 3:
+        g = rng.choices(hero_cands, weights=[hero_weight(x) for x in hero_cands])[0]
+        hero_cands.remove(g)
+        heroes.append(g)
+        if g not in pools[g.category]:
+            pools[g.category].append(g)
+    hero_ids = {g.id for g in heroes}
 
     bases: List[List[Garment]] = [[t, b] for t in tops for b in bottoms] + [[o] for o in onepieces]
     if not bases:
@@ -1153,7 +1413,7 @@ def _rule_based_aesthetic_looks(
             if best is None or sc > best[0]:
                 best = (sc, combo, notes)
         if best:
-            scored.append(best)
+            scored.append(best + (core,))
 
     if must_set:
         with_must = [x for x in scored if must_set <= {g.id for g in x[1]}]
@@ -1167,23 +1427,43 @@ def _rule_based_aesthetic_looks(
     def clothing_key(combo: List[Garment]) -> frozenset:
         return frozenset(g.id for g in combo if g.category != "accessories")
 
+    jitter = 0.0 if seed == 0 else 5.0
     chosen: List[Tuple[float, List[Garment], Dict[str, Any]]] = []
+    hero_slot = 1 if hero_ids else -1  # the second look features a hero piece
     used: Dict[int, int] = {}
     seen_sets = set()
     best_raw = scored[0][0]
     for _ in range(max_looks):
         best_item, best_adj = None, None
-        for sc, combo, notes in scored:
+        for sc, combo, notes, core in scored:
             # A look that only swaps the bag isn't a new look; a look far below
             # the best (e.g. no coat at 5°C) isn't worth showing.
-            if clothing_key(combo) in seen_sets or (chosen and sc < best_raw - max_gap):
+            key = clothing_key(combo)
+            # a look that only swaps the bag or the shoes isn't a new look either
+            if any(len(key - k) < 2 for k in seen_sets) or (chosen and sc < best_raw - max_gap):
                 continue
-            reuse = sum(used.get(g.id, 0) for g in combo if g.id not in must_set)
+            reuse = sum(used.get(g.id, 0) for g in core if g.id not in must_set)
             adj = sc - 7 * reuse
+            if len(chosen) == hero_slot and any(g.id in hero_ids for g in core):
+                adj += 10
+            if len(chosen) == 2 and _accent_count(combo) == 1:
+                adj += 6 * accent_scale  # third look: neutral base + one coloured focal piece
+            adj += rng.uniform(0, jitter)  # near-ties are broken differently each time
             if best_adj is None or adj > best_adj:
-                best_item, best_adj = (sc, combo, notes), adj
+                best_item, best_adj = (sc, combo, notes, core), adj
         if best_item is None:
             break
+        # Re-pick the accessory for the chosen look so one bag doesn't ride along every time
+        sc0, _, _, core = best_item
+        best_acc = None
+        for acc in acc_opts:
+            combo = core + ([acc] if acc is not None else [])
+            sc, notes = _score_combo(combo, item_scores, targets, need_outerwear, profile, weather, occasion)
+            sc += _learned_pair_bonus(preferences, [g.id for g in combo])
+            adj = sc - (7 * used.get(acc.id, 0) if acc is not None and acc.id not in must_set else 0)
+            if best_acc is None or adj > best_acc[0]:
+                best_acc = (adj, (sc, combo, notes))
+        best_item = best_acc[1]
         chosen.append(best_item)
         seen_sets.add(clothing_key(best_item[1]))
         for g in best_item[1]:
@@ -1263,6 +1543,9 @@ async def refine_outfit_conversational(
     garment_map = {g.id: g for g in all_garments}
     current_ids = [gid for gid in (outfit.garment_ids or []) if gid in garment_map]
     current_items = [garment_map[gid] for gid in current_ids]
+    all_garments = filter_garments_by_gender(
+        all_garments, resolve_profile_gender(profile), must_include_ids=current_ids
+    )
 
     catalog_text = "\n".join(
         [
@@ -1484,7 +1767,7 @@ async def generate_tryon_visual(
         sx += 50
 
     poster.convert("RGB").save(out_path, format="PNG", optimize=True)
-    rel_url = f"/images/tryons/{out_filename}"
+    rel_url = own_image(f"/images/tryons/{out_filename}")
     return {
         "tryon_image_path": rel_url,
         "mode": "editorial_composite_studio",

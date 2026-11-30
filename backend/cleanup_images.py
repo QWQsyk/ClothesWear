@@ -3,7 +3,7 @@ Find image files that nothing references any more (uploads that were analysed
 but never saved, deleted garments, re-uploads) and move them to a trash folder.
 
 Referenced = used by a garment (original / cutout), an outfit (try-on image,
-canvas layout), or the profile's body photos. Files changed in the last
+canvas layout), the profile's body photos, or the saved try-on model photo. Files changed in the last
 24 hours are kept, since they may belong to an upload that is still being
 reviewed. Demo seed images (demo_*) are always kept.
 
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Set
 
 from .database import IMAGES_DIR, SessionLocal
-from .models import Garment, Outfit, UserProfile
+from .models import Garment, Outfit, TryOnSettings, UserProfile
 
 SUBDIRS = ("originals", "cutouts", "tryons", "photos")
 GRACE_SECONDS = 24 * 3600
@@ -48,6 +48,8 @@ def referenced_files() -> Set[str]:
         for p in db.query(UserProfile).all():
             for photo in p.body_photos or []:
                 add(photo.get("url"))
+        for t in db.query(TryOnSettings).all():
+            add(t.model_image_path)
     finally:
         db.close()
     return refs
@@ -96,4 +98,9 @@ def main(apply: bool) -> None:
 
 
 if __name__ == "__main__":
-    main("--apply" in sys.argv)
+    try:
+        from backend.auth import system_scope
+    except ImportError:  # run as a module: python -m backend.xxx
+        from .auth import system_scope
+    with system_scope():  # images referenced by any account count
+        main("--apply" in sys.argv)

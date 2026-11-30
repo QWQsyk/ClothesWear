@@ -24,6 +24,7 @@ class GarmentBase(BaseModel):
     occasions: Optional[List[str]] = []
     ai_description: Optional[str] = ""
     is_favorite: Optional[bool] = False
+    target_gender: Optional[str] = "unisex"
 
 
 class GarmentUpdate(BaseModel):
@@ -45,6 +46,8 @@ class GarmentUpdate(BaseModel):
     occasions: Optional[List[str]] = None
     ai_description: Optional[str] = None
     is_favorite: Optional[bool] = None
+    tags_confirmed: Optional[bool] = None
+    target_gender: Optional[str] = None
 
 
 class GarmentResponse(GarmentBase):
@@ -56,6 +59,8 @@ class GarmentResponse(GarmentBase):
     wear_count: int
     last_worn_date: Optional[str] = None
     is_demo: bool = False
+    tags_confirmed: Optional[bool] = False
+    review_reasons: List[str] = []
     created_at: Optional[datetime] = None
 
 
@@ -64,6 +69,7 @@ class UserProfileSchema(BaseModel):
 
     id: Optional[int] = None
     nickname: str = "主理人"
+    gender: str = "unisex"
     gender_style: str = "都市质感中性/女装"
     height_cm: int = 168
     weight_kg: int = 54
@@ -90,6 +96,8 @@ class AISettingsSchema(BaseModel):
     openai_vision_model: str = "Qwen/Qwen2.5-VL-72B-Instruct"
     openai_text_model: str = "Qwen/Qwen2.5-72B-Instruct"
     openai_image_model: str = "Kwai-Kolors/Kolors"
+    text_base_url: Optional[str] = ""
+    text_api_key: Optional[str] = ""
     ollama_base_url: str = "http://localhost:11434"
     ollama_vision_model: str = "qwen2.5vl:7b"
     cooldown_days: int = 3

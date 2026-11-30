@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, Text, JSON
+from .services.secret_box import EncryptedString  # noqa: E402
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, Text, JSON, UniqueConstraint
 from .database import Base
 
 
@@ -9,6 +10,7 @@ class Garment(Base):
     __tablename__ = "garments"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
     name = Column(String(200), nullable=False)
     category = Column(String(50), nullable=False, index=True)  # tops, outerwear, bottoms, one_piece, shoes, accessories
     sub_category = Column(String(100), default="")
@@ -35,14 +37,24 @@ class Garment(Base):
     last_worn_date = Column(String(30), nullable=True)
     is_favorite = Column(Boolean, default=False)
     is_demo = Column(Boolean, default=False)
+    tags_confirmed = Column(Boolean, default=False)  # user reviewed the AI tags
+    target_gender = Column(String(20), default="unisex")  # male | female | unisex
     created_at = Column(DateTime, default=datetime.utcnow)
+
+    @property
+    def review_reasons(self):
+        from .services.garment_review import review_reasons
+
+        return review_reasons(self)
 
 
 class UserProfile(Base):
     __tablename__ = "user_profile"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
     nickname = Column(String(100), default="主理人")
+    gender = Column(String(20), default="unisex")  # male | female | unisex
     gender_style = Column(String(50), default="都市质感中性/女装")
     height_cm = Column(Integer, default=168)
     weight_kg = Column(Integer, default=54)
@@ -63,6 +75,7 @@ class Outfit(Base):
     __tablename__ = "outfits"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
     title = Column(String(200), nullable=False)
     subtitle = Column(String(300), default="")
     occasion = Column(String(100), default="日常通勤")
@@ -77,6 +90,8 @@ class Outfit(Base):
     proportion_analysis = Column(Text, default="")
     styling_tips = Column(Text, default="")
     aesthetic_score = Column(Integer, default=94)
+    source = Column(String(20), default="rules")  # "rules" | "stylist" (LLM's own composition)
+    theme = Column(String(200), default="")
     chat_history = Column(JSON, default=list)  # [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]
     is_saved = Column(Boolean, default=True)
     is_demo = Column(Boolean, default=False)
@@ -87,7 +102,9 @@ class CalendarLog(Base):
     __tablename__ = "calendar_logs"
 
     id = Column(Integer, primary_key=True, index=True)
-    wear_date = Column(String(20), unique=True, index=True, nullable=False)  # YYYY-MM-DD
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
+    __table_args__ = (UniqueConstraint("user_id", "wear_date", name="uq_calendar_user_date"),)
+    wear_date = Column(String(20), index=True, nullable=False)  # YYYY-MM-DD, one per user per day
     outfit_id = Column(Integer, nullable=False)
     occasion = Column(String(100), default="日常通勤")
     weather_summary = Column(String(150), default="")
@@ -99,16 +116,35 @@ class AISettings(Base):
     __tablename__ = "ai_settings"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
     active_provider = Column(String(50), default="cloud_openai")  # "cloud_openai" | "local_ollama"
     openai_preset = Column(String(50), default="siliconflow")  # siliconflow, dashscope, openrouter, openai, custom
     openai_base_url = Column(String(300), default="https://api.siliconflow.cn/v1")
-    openai_api_key = Column(String(300), default="")
+    openai_api_key = Column(EncryptedString(500), default="")
     openai_vision_model = Column(String(150), default="Qwen/Qwen2.5-VL-72B-Instruct")
     openai_text_model = Column(String(150), default="Qwen/Qwen2.5-72B-Instruct")
     openai_image_model = Column(String(150), default="Kwai-Kolors/Kolors")
+    # optional separate endpoint for the text/chat model (e.g. GLM for vision + DeepSeek for reasoning);
+    # empty base URL = use the main endpoint above
+    text_base_url = Column(String(300), default="")
+    text_api_key = Column(EncryptedString(500), default="")
     ollama_base_url = Column(String(300), default="http://localhost:11434")
     ollama_vision_model = Column(String(150), default="qwen2.5vl:7b")
     cooldown_days = Column(Integer, default=3)  # Avoid repeating items worn in last N days
+
+
+class ApiKey(Base):
+    """Saved API keys (history) so the user can switch between them without re-pasting."""
+
+    __tablename__ = "api_keys"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
+    label = Column(String(100), default="")
+    base_url = Column(String(300), default="")
+    api_key = Column(EncryptedString(500), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_used_at = Column(DateTime, nullable=True)
 
 
 class OutfitFeedback(Base):
@@ -117,7 +153,67 @@ class OutfitFeedback(Base):
     __tablename__ = "outfit_feedback"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
     outfit_id = Column(Integer, index=True, nullable=True)
     signal = Column(String(20), nullable=False)
     garment_ids = Column(JSON, default=list)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TryOnSettings(Base):
+    """Image-generation provider for virtual try-on, plus the saved base model photo."""
+
+    __tablename__ = "tryon_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)  # owner (see backend/auth.py)
+    provider = Column(String(30), default="ark")  # ark | dashscope | openrouter | gemini
+    base_url = Column(String(300), default="https://ark.cn-beijing.volces.com/api/v3")
+    api_key = Column(EncryptedString(500), default="")
+    model = Column(String(150), default="doubao-seedream-5-0-flash-260915")
+    model_image_path = Column(String(500), default="")  # /images/photos/model_*.png
+    model_source = Column(String(20), default="")  # "photo" | "virtual"
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(64), unique=True, index=True, nullable=False)
+    password_hash = Column(String(300), nullable=False)
+    is_admin = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AuthSession(Base):
+    """Login session; only a hash of the cookie token is stored."""
+
+    __tablename__ = "auth_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    user_id = Column(Integer, index=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+
+
+class UsageEvent(Base):
+    """One paid call made with the platform's (admin's) keys, for daily quotas."""
+
+    __tablename__ = "usage_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=True)
+    kind = Column(String(20), index=True, nullable=False)  # "ai" | "tryon"
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class ImageAsset(Base):
+    """Which user may view a file under /images (see backend/services/image_access.py)."""
+
+    __tablename__ = "image_assets"
+
+    path = Column(String(500), primary_key=True)  # "/images/cutouts/x.png"
+    user_id = Column(Integer, primary_key=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)

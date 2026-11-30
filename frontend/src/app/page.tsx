@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Thermometer,
   ArrowUpRight,
+  Pencil,
 } from "lucide-react";
 import {
   CATEGORY_META,
@@ -28,6 +29,8 @@ import UploadGarmentModal from "@/components/UploadGarmentModal";
 import TomorrowStylistView from "@/components/TomorrowStylistView";
 import CalendarInsightsView from "@/components/CalendarInsightsView";
 import ProfileAndSettingsView from "@/components/ProfileAndSettingsView";
+import GarmentEditModal from "@/components/GarmentEditModal";
+import { UserChip } from "@/components/AuthGate";
 
 type ActiveTab = "wardrobe" | "stylist" | "calendar" | "settings";
 
@@ -45,6 +48,8 @@ export default function HomePage() {
   const [selectedSeason, setSelectedSeason] = useState<string>("all");
   const [selectedColorTemp, setSelectedColorTemp] = useState<string>("all");
   const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const [editing, setEditing] = useState<Garment | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Upload modal & Stylist bridge
@@ -85,6 +90,7 @@ export default function HomePage() {
       if (selectedColorTemp !== "all" && g.color_temp !== selectedColorTemp)
         return false;
       if (favoriteOnly && !g.is_favorite) return false;
+      if (reviewOnly && !(g.review_reasons || []).length) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
         const hit =
@@ -104,7 +110,7 @@ export default function HomePage() {
     selectedColorTemp,
     favoriteOnly,
     searchQuery,
-  ]);
+  , reviewOnly]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: garments.length };
@@ -113,6 +119,21 @@ export default function HomePage() {
     }
     return counts;
   }, [garments]);
+
+  const reviewCount = useMemo(
+    () => garments.filter((g) => (g.review_reasons || []).length).length,
+    [garments]
+  );
+  const replaceGarment = (updated: Garment) =>
+    setGarments((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  const confirmTags = async (g: Garment) => {
+    const resp = await fetch(`/api/wardrobe/${g.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tags_confirmed: true }),
+    });
+    if (resp.ok) replaceGarment(await resp.json());
+  };
 
   const hasDemoItems = useMemo(
     () => garments.some((g) => g.is_demo),
@@ -173,10 +194,10 @@ export default function HomePage() {
     <div className="min-h-screen flex flex-col bg-linen">
       {/* Editorial Top Masthead */}
       <header className="sticky top-0 z-30 bg-linen/90 backdrop-blur-md border-b border-sand">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           {/* Brand Title */}
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0">
               <div className="flex items-center gap-2.5">
                 <span className="text-[10px] tracking-[0.3em] uppercase text-warmgray font-medium">
                   ISSUE NO. 01 · LOCAL ARCHIVE
@@ -198,7 +219,7 @@ export default function HomePage() {
 
             <button
               onClick={() => setUploadOpen(true)}
-              className="md:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-charcoal text-linen text-xs font-medium"
+              className="lg:hidden shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-charcoal text-linen text-xs font-medium"
             >
               <Plus className="w-3.5 h-3.5 text-terracotta" />
               上传衣物
@@ -206,11 +227,11 @@ export default function HomePage() {
           </div>
 
           {/* Navigation Pills & Upload Action */}
-          <div className="flex items-center justify-between md:justify-end gap-3 overflow-x-auto">
-            <nav className="inline-flex rounded-full bg-stone p-1 border border-sand">
+          <div className="flex items-center justify-between lg:justify-end gap-3 overflow-x-auto min-w-0 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
+            <nav className="inline-flex shrink-0 rounded-full bg-stone p-1 border border-sand">
               <button
                 onClick={() => setActiveTab("wardrobe")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
                   activeTab === "wardrobe"
                     ? "bg-charcoal text-linen shadow-sm"
                     : "text-warmgray hover:text-charcoal"
@@ -221,7 +242,7 @@ export default function HomePage() {
               </button>
               <button
                 onClick={() => setActiveTab("stylist")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
                   activeTab === "stylist"
                     ? "bg-charcoal text-linen shadow-sm"
                     : "text-warmgray hover:text-charcoal"
@@ -232,7 +253,7 @@ export default function HomePage() {
               </button>
               <button
                 onClick={() => setActiveTab("calendar")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
                   activeTab === "calendar"
                     ? "bg-charcoal text-linen shadow-sm"
                     : "text-warmgray hover:text-charcoal"
@@ -243,7 +264,7 @@ export default function HomePage() {
               </button>
               <button
                 onClick={() => setActiveTab("settings")}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
                   activeTab === "settings"
                     ? "bg-charcoal text-linen shadow-sm"
                     : "text-warmgray hover:text-charcoal"
@@ -256,11 +277,12 @@ export default function HomePage() {
 
             <button
               onClick={() => setUploadOpen(true)}
-              className="hidden md:inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-charcoal text-linen text-xs font-medium hover:bg-mocha transition shadow-sm shrink-0"
+              className="hidden lg:inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-charcoal text-linen text-xs font-medium hover:bg-mocha transition shadow-sm shrink-0"
             >
               <Plus className="w-4 h-4 text-terracotta" />
               上传现实衣服
             </button>
+            <UserChip />
           </div>
         </div>
       </header>
@@ -360,6 +382,20 @@ export default function HomePage() {
                   />
                   仅看挚爱收藏
                 </button>
+
+                {(reviewCount > 0 || reviewOnly) && (
+                  <button
+                    onClick={() => setReviewOnly(!reviewOnly)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs border transition ${
+                      reviewOnly
+                        ? "bg-amber-500 text-white border-amber-500"
+                        : "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
+                    }`}
+                    title="识别结果可能有误的单品，确认后推荐和试穿更准"
+                  >
+                    标签待确认 ({reviewCount})
+                  </button>
+                )}
               </div>
 
               {/* Demo Wardrobe Quick Actions */}
@@ -444,6 +480,14 @@ export default function HomePage() {
                               示例
                             </span>
                           )}
+                          {(g.review_reasons || []).length > 0 && (
+                            <span
+                              className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[9px] text-amber-900"
+                              title={g.review_reasons!.join("；")}
+                            >
+                              待确认
+                            </span>
+                          )}
                         </div>
 
                         {/* Top Right Favorite & Delete */}
@@ -462,6 +506,13 @@ export default function HomePage() {
                                 g.is_favorite ? "fill-current" : ""
                               }`}
                             />
+                          </button>
+                          <button
+                            onClick={() => setEditing(g)}
+                            className="p-2 rounded-full bg-white/85 text-warmgray border border-sand opacity-0 group-hover:opacity-100 hover:text-charcoal transition"
+                            title="编辑标签"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDeleteGarment(g.id)}
@@ -517,11 +568,31 @@ export default function HomePage() {
                           <h3 className="font-serif text-base text-charcoal mt-1 line-clamp-1">
                             {g.name}
                           </h3>
-                          {g.ai_description && (
+                          {(g.review_reasons || []).length > 0 ? (
+                            <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1.5">
+                              {g.review_reasons!.map((r) => (
+                                <p key={r}>· {r}</p>
+                              ))}
+                              <div className="flex gap-2 pt-0.5">
+                                <button
+                                  onClick={() => confirmTags(g)}
+                                  className="px-2.5 py-1 rounded-full bg-white border border-amber-300 hover:bg-amber-100"
+                                >
+                                  没问题
+                                </button>
+                                <button
+                                  onClick={() => setEditing(g)}
+                                  className="px-2.5 py-1 rounded-full bg-charcoal text-linen hover:bg-mocha"
+                                >
+                                  修改
+                                </button>
+                              </div>
+                            </div>
+                          ) : g.ai_description ? (
                             <p className="text-[11px] text-warmgray mt-1.5 line-clamp-2 leading-relaxed">
                               {g.ai_description}
                             </p>
-                          )}
+                          ) : null}
                         </div>
 
                         <div className="pt-3 border-t border-sand/80 flex items-center justify-between">
@@ -580,6 +651,13 @@ export default function HomePage() {
       </main>
 
       {/* Upload & AI Cataloging Modal */}
+      {editing && (
+        <GarmentEditModal
+          garment={editing}
+          onClose={() => setEditing(null)}
+          onSaved={replaceGarment}
+        />
+      )}
       <UploadGarmentModal
         isOpen={uploadOpen}
         onClose={() => setUploadOpen(false)}

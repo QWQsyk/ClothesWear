@@ -23,8 +23,9 @@ from sqlalchemy.orm import Session
 
 from ..models import Garment, Outfit, OutfitFeedback
 
-SIGNAL_WEIGHTS = {"lock": 2.0, "like": 1.5, "dislike": -2.0, "swap_in": 1.0, "swap_out": -1.0}
-PAIR_SIGNALS = {"lock", "like", "dislike"}
+SIGNAL_WEIGHTS = {"lock": 2.0, "like": 1.5, "dislike": -2.0, "swap_in": 1.0, "swap_out": -1.0,
+                  "rated_like": 0.75, "rated_dislike": -1.0}  # benchmark ratings count half
+PAIR_SIGNALS = {"lock", "like", "dislike", "rated_like", "rated_dislike"}
 HALF_LIFE_DAYS = 30.0
 
 
@@ -53,22 +54,55 @@ def outfit_feedback_state(db: Session, outfit_id: int) -> Optional[str]:
     return row.signal if row else None
 
 
-def compute_preferences(db: Session, now: Optional[datetime] = None) -> Dict[str, Any]:
+def compute_preferences(db: Session, now: Optional[datetime] = None, include_ratings: bool = True,
+                        rated_looks: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """include_ratings adds the hand-rated benchmark looks as like/dislike signals;
+    rated_looks overrides which of them (the evaluation uses this for cross-validation)."""
+    from . import rating_set
+
     now = now or datetime.utcnow()
     item: Dict[int, float] = {}
     pair: Dict[Tuple[int, int], float] = {}
-    for fb in db.query(OutfitFeedback).all():
-        age = max(0.0, (now - (fb.created_at or now)).total_seconds() / 86400.0)
-        w = SIGNAL_WEIGHTS.get(fb.signal, 0.0) * math.pow(0.5, age / HALF_LIFE_DAYS)
-        ids = sorted(set(fb.garment_ids or []))
+    events = [(fb.signal, fb.created_at, fb.garment_ids) for fb in db.query(OutfitFeedback).all()]
+    if include_ratings:
+        # Ratings judge generated looks, not clothes actually worn: count each distinct
+        # outfit once and at half weight, so a batch of near-identical looks can't swamp the rest.
+        seen = set()
+        for look in (rated_looks if rated_looks is not None else rating_set.rated()):
+            sig = {1: "rated_like", -1: "rated_dislike"}.get(look["rating"])
+            key = frozenset(look["garment_ids"])
+            if sig and key not in seen:
+                seen.add(key)
+                events.append((sig, datetime.fromisoformat(look.get("created_at") or now.isoformat()), look["garment_ids"]))
+    for signal, created_at, garment_ids in events:
+        age = max(0.0, (now - (created_at or now)).total_seconds() / 86400.0)
+        w = SIGNAL_WEIGHTS.get(signal, 0.0) * math.pow(0.5, age / HALF_LIFE_DAYS)
+        ids = sorted(set(garment_ids or []))
         for gid in ids:
             item[gid] = item.get(gid, 0.0) + w
-        if fb.signal in PAIR_SIGNALS:
+        if signal in PAIR_SIGNALS:
             for a, b in itertools.combinations(ids, 2):
                 pair[(a, b)] = pair.get((a, b), 0.0) + w
     # keep scores in a sane range so feedback nudges rather than dictates
     item = {k: max(-4.0, min(4.0, v)) for k, v in item.items() if abs(v) > 0.05}
     pair = {k: max(-4.0, min(4.0, v)) for k, v in pair.items() if abs(v) > 0.05}
+
+    # Colour appetite: liked looks with a coloured piece vs liked all-neutral looks.
+    # > 0 likes a colour accent, < 0 prefers neutral palettes; 0 with no evidence.
+    garments_by_id = {g.id: g for g in db.query(Garment).all()}
+    acc_r, neu_r = [], []
+    for signal, created_at, garment_ids in events:
+        w = SIGNAL_WEIGHTS.get(signal, 0.0)
+        if signal not in PAIR_SIGNALS or not w:
+            continue
+        gs = [garments_by_id[i] for i in garment_ids or [] if i in garments_by_id]
+        if not gs:
+            continue
+        from .ai_engine import _accent_count
+        (acc_r if _accent_count(gs) else neu_r).append(1.0 if w > 0 else -1.0)
+    accent_pref = 0.0
+    if len(acc_r) >= 3 and len(neu_r) >= 3:
+        accent_pref = max(-1.0, min(1.0, (sum(acc_r) / len(acc_r)) - (sum(neu_r) / len(neu_r))))
 
     names = {g.id: g.name for g in db.query(Garment).filter(Garment.id.in_(list(item) or [-1])).all()}
     ranked = sorted(item.items(), key=lambda kv: -kv[1])
@@ -78,6 +112,7 @@ def compute_preferences(db: Session, now: Optional[datetime] = None) -> Dict[str
         "liked_names": [names[g] for g, v in ranked if v > 0.5 and g in names][:6],
         "disliked_names": [names[g] for g, v in reversed(ranked) if v < -0.5 and g in names][:6],
         "n_signals": db.query(OutfitFeedback).count(),
+        "accent_pref": round(accent_pref, 2),
     }
 
 

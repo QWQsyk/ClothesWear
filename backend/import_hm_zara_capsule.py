@@ -373,6 +373,11 @@ def import_hm_and_zara_capsule() -> int:
 
 
 if __name__ == "__main__":
-    n = import_hm_and_zara_capsule()
+    try:
+        from backend.auth import script_scope
+    except ImportError:  # run as a module: python -m backend.xxx
+        from .auth import script_scope
+    with script_scope():
+        n = import_hm_and_zara_capsule()
     if n == 0:
         sys.exit(1)

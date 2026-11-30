@@ -26,7 +26,8 @@ import {
   UserProfile,
   WeatherInfo,
 } from "@/types";
-import LookbookCanvas from "./LookbookCanvas";
+import LookbookCanvas, { TryOnInfo } from "./LookbookCanvas";
+import { readError, waitForJob } from "@/lib/tryonJobs";
 
 interface TomorrowStylistViewProps {
   garments: Garment[];
@@ -81,6 +82,11 @@ const QUICK_REFINE_PROMPTS = [
   "整体风格再智性正式一点",
 ];
 
+type TryOnState = TryOnInfo & { loading: boolean };
+const EMPTY_TRYON: TryOnState = {
+  outfitId: 0, elapsed: 0, warnings: [], message: "", error: "", loading: false,
+};
+
 export default function TomorrowStylistView({
   garments,
   profile,
@@ -99,7 +105,38 @@ export default function TomorrowStylistView({
   const [generating, setGenerating] = useState(false);
   const [refining, setRefining] = useState(false);
   const [refineInput, setRefineInput] = useState("");
-  const [tryOnLoading, setTryOnLoading] = useState(false);
+  // try-on state per outfit, so one look generating doesn't block the others
+  const [tryOn, setTryOn] = useState<Record<number, TryOnState>>({});
+  const patchTryOn = (id: number, patch: Partial<TryOnState>) =>
+    setTryOn((prev) => ({
+      ...prev,
+      [id]: { ...EMPTY_TRYON, ...prev[id], outfitId: id, ...patch },
+    }));
+  const [tryOnReady, setTryOnReady] = useState(false);
+  const [pricePerImage, setPricePerImage] = useState<number | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [latestIds, setLatestIds] = useState<number[]>([]);
+  // phase-2 looks waiting for the user, when they were already working on phase-1 looks
+  const [pendingFull, setPendingFull] = useState<Outfit[] | null>(null);
+  const touchedRef = React.useRef(false);
+  const [prefSummary, setPrefSummary] = useState<{
+    n_signals: number; liked: string[]; disliked: string[];
+  } | null>(null);
+  const loadPrefs = () =>
+    fetch("/api/stylist/preferences")
+      .then((r) => r.json())
+      .then(setPrefSummary)
+      .catch(() => undefined);
+  useEffect(() => {
+    fetch("/api/tryon/settings")
+      .then((r) => r.json())
+      .then((d) => {
+        setTryOnReady(!!d.settings?.ready);
+        setPricePerImage(d.settings?.price_per_image ?? null);
+      })
+      .catch(() => undefined);
+    loadPrefs();
+  }, []);
   const [scheduleToast, setScheduleToast] = useState("");
   const PLAN_DAYS = React.useMemo(
     () => buildPlanDays(weather?.date || browserTomorrow()),
@@ -166,9 +203,25 @@ export default function TomorrowStylistView({
       }),
     });
 
+  const replaceOutfits = (fresh: Outfit[], dropIds: number[]) => {
+    setOutfits((prev) => [...fresh, ...prev.filter((o) => !dropIds.includes(o.id))]);
+    setLatestIds(fresh.map((o) => o.id));
+    setActiveIdx(0);
+  };
+  const discard = (ids: number[]) =>
+    ids.length &&
+    fetch("/api/stylist/outfits/discard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).catch(() => undefined);
+
   const handleGenerate = async () => {
     setGenerating(true);
     setScheduleToast("");
+    setPendingFull(null);
+    setCompareOpen(false);
+    touchedRef.current = false;
     let fastIds: number[] = [];
     try {
       // Phase 1: rule engine only — shows looks within a second or two
@@ -179,8 +232,7 @@ export default function TomorrowStylistView({
         setPlanWeather(data.weather || null);
         if (data.outfits?.length) {
           fastIds = data.outfits.map((o: Outfit) => o.id);
-          setOutfits((prev) => [...data.outfits, ...prev]);
-          setActiveIdx(0);
+          replaceOutfits(data.outfits, []);
         }
       }
     } finally {
@@ -188,23 +240,38 @@ export default function TomorrowStylistView({
     }
     if (!fastIds.length) return;
 
-    // Phase 2: LLM curation + editorial copy, replacing the phase-1 looks
+    // Phase 2: LLM curation. Swap in silently only if the user hasn't started on the
+    // phase-1 looks; otherwise offer it, so nothing changes under their eyes.
     setPolishing(true);
     try {
-      const resp = await generateRequest("full", fastIds);
+      const resp = await generateRequest("full");
       if (resp.ok) {
         const data = await resp.json();
         if (data.outfits?.length) {
-          setOutfits((prev) => [
-            ...data.outfits,
-            ...prev.filter((o) => !fastIds.includes(o.id)),
-          ]);
-          setActiveIdx(0);
+          if (touchedRef.current) {
+            setPendingFull(data.outfits);
+          } else {
+            replaceOutfits(data.outfits, fastIds);
+            discard(fastIds);
+          }
         }
       }
     } finally {
       setPolishing(false);
     }
+  };
+
+  const acceptPendingFull = () => {
+    if (!pendingFull) return;
+    const old = latestIds;
+    replaceOutfits(pendingFull, old);
+    discard(old);
+    setPendingFull(null);
+  };
+  const keepCurrent = () => {
+    if (!pendingFull) return;
+    discard(pendingFull.map((o) => o.id));
+    setPendingFull(null);
   };
 
   const handleFeedback = async (outfit: Outfit, signal: "like" | "dislike") => {
@@ -214,9 +281,11 @@ export default function TomorrowStylistView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ signal: next }),
     });
+    touchedRef.current = true;
     if (resp.ok) {
       const updated: Outfit = await resp.json();
       setOutfits((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      loadPrefs();
     }
   };
 
@@ -226,6 +295,7 @@ export default function TomorrowStylistView({
     if (!activeOutfit || !text) return;
 
     setRefining(true);
+    touchedRef.current = true;
     try {
       const resp = await fetch(
         `/api/stylist/outfits/${activeOutfit.id}/refine`,
@@ -240,7 +310,14 @@ export default function TomorrowStylistView({
         setOutfits((prev) =>
           prev.map((o) => (o.id === updated.id ? updated : o))
         );
+        if (updated.tryon_cleared) {
+          patchTryOn(updated.id, {
+            warnings: [], error: "",
+            message: "单品已更换，旧的试穿图对不上了，已清除。点「生成试穿效果」重新试穿。",
+          });
+        }
         setRefineInput("");
+        loadPrefs();
       }
     } finally {
       setRefining(false);
@@ -264,22 +341,90 @@ export default function TomorrowStylistView({
     }
   };
 
-  const handleGenerateTryOn = async (outfitId: number) => {
-    setTryOnLoading(true);
-    try {
-      const resp = await fetch(`/api/stylist/outfits/${outfitId}/tryon`, {
-        method: "POST",
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.outfit) {
-          setOutfits((prev) =>
-            prev.map((o) => (o.id === data.outfit.id ? data.outfit : o))
-          );
+  const applyTryOnResult = (outfitId: number, data: any) => {
+    if (data.outfit) {
+      setOutfits((prev) => prev.map((o) => (o.id === data.outfit.id ? data.outfit : o)));
+    }
+    patchTryOn(outfitId, {
+      loading: false,
+      warnings: data.warnings || [],
+      message: data.stale
+        ? "生成期间单品被更换了，这张图没有采用，请重新试穿。"
+        : data.message || "",
+    });
+  };
+
+  const followJob = async (outfitId: number, jobId: string) => {
+    const before = outfits.find((o) => o.id === outfitId)?.tryon_image_path || "";
+    const job = await waitForJob(jobId, (elapsed) => patchTryOn(outfitId, { elapsed }));
+    if (job.status === "lost") {
+      // the job record is gone, but the picture may already be saved on the outfit
+      try {
+        const list: Outfit[] = await (await fetch("/api/stylist/outfits")).json();
+        const saved = list.find((o) => o.id === outfitId);
+        const path = saved?.tryon_image_path || "";
+        if (saved && path.includes("/tryons/vto_") && path !== before) {
+          applyTryOnResult(outfitId, { outfit: saved });
+          return;
         }
-      }
-    } finally {
-      setTryOnLoading(false);
+      } catch {}
+    }
+    if (job.status !== "done") {
+      patchTryOn(outfitId, { loading: false, error: job.error || "试穿生成失败" });
+      return;
+    }
+    applyTryOnResult(outfitId, job.result);
+  };
+
+  const handleGenerateTryOn = async (outfitId: number, force = false) => {
+    touchedRef.current = true;
+    patchTryOn(outfitId, { loading: true, elapsed: 0, warnings: [], message: "", error: "" });
+    try {
+      const resp = await fetch(
+        `/api/tryon/outfits/${outfitId}${force ? "?force=true" : ""}`,
+        { method: "POST" }
+      );
+      if (!resp.ok) throw new Error(await readError(resp));
+      const data = await resp.json();
+      if (data.job_id) await followJob(outfitId, data.job_id);
+      else applyTryOnResult(outfitId, data);
+    } catch (e: any) {
+      patchTryOn(outfitId, { loading: false, error: e.message || "试穿生成失败" });
+    }
+  };
+
+  // looks of the latest generation (fallback: the first three shown)
+  const batchOutfits = (latestIds.length
+    ? outfits.filter((o) => latestIds.includes(o.id))
+    : outfits.slice(0, 3)
+  ).slice(0, 6);
+  const isRealTryOn = (o: Outfit) => (o.tryon_image_path || "").includes("/tryons/vto_");
+  const batchTodo = batchOutfits.filter((o) => !isRealTryOn(o) && !tryOn[o.id]?.loading);
+
+  const handleTryOnAll = async () => {
+    touchedRef.current = true;
+    setCompareOpen(true);
+    const ids = batchTodo.map((o) => o.id);
+    if (!ids.length) return;
+    ids.forEach((id) =>
+      patchTryOn(id, { loading: true, elapsed: 0, warnings: [], message: "", error: "" })
+    );
+    try {
+      const resp = await fetch("/api/tryon/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outfit_ids: ids }),
+      });
+      if (!resp.ok) throw new Error(await readError(resp));
+      const data = await resp.json();
+      (data.skipped || []).forEach((id: number) => patchTryOn(id, { loading: false }));
+      await Promise.all(
+        Object.entries(data.jobs as Record<string, string>).map(([oid, jid]) =>
+          followJob(Number(oid), jid)
+        )
+      );
+    } catch (e: any) {
+      ids.forEach((id) => patchTryOn(id, { loading: false, error: e.message || "批量试穿失败" }));
     }
   };
 
@@ -521,7 +666,14 @@ export default function TomorrowStylistView({
               </div>
             </div>
 
-            <div className="pt-1 flex justify-end">
+            <div className="pt-1 flex flex-wrap items-center justify-end gap-3">
+              {prefSummary && prefSummary.n_signals > 0 && (
+                <p className="text-[11px] text-warmgray flex-1 min-w-[220px]">
+                  推荐会参考你的 {prefSummary.n_signals} 条反馈
+                  {prefSummary.liked?.length ? `，偏爱：${prefSummary.liked.slice(0, 3).join("、")}` : ""}
+                  {prefSummary.disliked?.length ? `；少推：${prefSummary.disliked.slice(0, 2).join("、")}` : ""}
+                </p>
+              )}
               <button
                 type="button"
                 onClick={handleGenerate}
@@ -548,7 +700,29 @@ export default function TomorrowStylistView({
       {polishing && (
         <div className="px-5 py-3 rounded-2xl bg-stone border border-sand text-xs text-mocha flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-terracotta" />
-          已先给出规则引擎的方案，AI 造型师正在结合场合与你的偏好精修，完成后会自动替换…
+          已先给出规则引擎的方案，AI 造型师正在结合场合与你的偏好精修。你还没动这些方案的话，完成后会自动换上；已经在看或试穿的话，会先问你。
+        </div>
+      )}
+
+      {pendingFull && (
+        <div className="px-5 py-3 rounded-2xl bg-white border border-terracotta/40 text-xs text-charcoal flex flex-wrap items-center gap-3">
+          <Sparkles className="w-4 h-4 text-terracotta" />
+          <span className="flex-1 min-w-[200px]">
+            AI 造型师精修好了 {pendingFull.length} 套新方案：
+            {pendingFull.map((o) => o.title).join("、")}
+          </span>
+          <button
+            onClick={acceptPendingFull}
+            className="px-4 py-1.5 rounded-full bg-charcoal text-linen hover:bg-mocha"
+          >
+            换成精修版
+          </button>
+          <button
+            onClick={keepCurrent}
+            className="px-4 py-1.5 rounded-full bg-stone border border-sand hover:bg-sand/60"
+          >
+            保留当前方案
+          </button>
         </div>
       )}
 
@@ -585,7 +759,11 @@ export default function TomorrowStylistView({
             {outfits.slice(0, 6).map((o, idx) => (
               <button
                 key={o.id}
-                onClick={() => setActiveIdx(idx)}
+                onClick={() => {
+                  touchedRef.current = true;
+                  setActiveIdx(idx);
+                  setCompareOpen(false);
+                }}
                 className={`shrink-0 px-5 py-3 rounded-2xl border text-left transition ${
                   activeIdx === idx
                     ? "bg-charcoal text-linen border-charcoal shadow-md"
@@ -595,6 +773,7 @@ export default function TomorrowStylistView({
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-[10px] tracking-[0.18em] uppercase opacity-75">
                     PROPOSAL 0{idx + 1}
+                    {o.source === "stylist" && <span className="ml-1.5 normal-case tracking-normal">· 造型师提案</span>}
                   </span>
                   <span
                     className={`text-[10px] px-2 py-0.5 rounded-full ${
@@ -609,9 +788,82 @@ export default function TomorrowStylistView({
                 <p className="font-serif text-sm mt-1 line-clamp-1">
                   {o.title}
                 </p>
+                {(tryOn[o.id]?.loading || isRealTryOn(o)) && (
+                  <p className="text-[10px] mt-1 flex items-center gap-1 opacity-80">
+                    {tryOn[o.id]?.loading ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" /> 试穿生成中 {Math.round(tryOn[o.id]?.elapsed || 0)}s
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3 h-3" /> 已试穿
+                      </>
+                    )}
+                  </p>
+                )}
               </button>
             ))}
           </div>
+
+          {/* Try-on all looks + comparison */}
+          {tryOnReady && batchOutfits.length > 1 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={handleTryOnAll}
+                disabled={!batchTodo.length && batchOutfits.every((o) => isRealTryOn(o))}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-charcoal text-linen text-xs hover:bg-mocha transition disabled:opacity-60"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-terracotta" />
+                {batchTodo.length
+                  ? `一键试穿这 ${batchTodo.length} 套` +
+                    (pricePerImage ? `（约 ¥${(pricePerImage * batchTodo.length).toFixed(2)}，自动重试时最多翻倍）` : "")
+                  : "都已试穿"}
+              </button>
+              <button
+                onClick={() => setCompareOpen((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-stone border border-sand text-xs text-charcoal hover:bg-sand/60"
+              >
+                {compareOpen ? "收起对比" : "并排对比试穿效果"}
+              </button>
+            </div>
+          )}
+
+          {compareOpen && (
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+              {batchOutfits.map((o) => {
+                const st = tryOn[o.id];
+                const idx = outfits.findIndex((x) => x.id === o.id);
+                return (
+                  <button
+                    key={o.id}
+                    onClick={() => {
+                      setActiveIdx(idx);
+                      setCompareOpen(false);
+                    }}
+                    className="text-left bg-white border border-sand rounded-2xl overflow-hidden hover:border-mocha/60 hover:shadow-md transition"
+                  >
+                    <div className="aspect-[3/4] bg-[#F7F4EE] flex items-center justify-center">
+                      {st?.loading ? (
+                        <span className="text-xs text-warmgray flex items-center gap-1.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> 生成中 {Math.round(st.elapsed)}s
+                        </span>
+                      ) : isRealTryOn(o) ? (
+                        <img src={o.tryon_image_path} alt={o.title} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-xs text-warmgray px-4 text-center">
+                          {st?.error || "还没试穿"}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <p className="font-serif text-sm text-charcoal line-clamp-1">{o.title}</p>
+                      <p className="text-[11px] text-warmgray mt-0.5">审美分 {o.aesthetic_score} · 点击查看详情</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Main Active Outfit Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -621,7 +873,9 @@ export default function TomorrowStylistView({
                 outfit={activeOutfit}
                 onSaveLayout={handleSaveCanvasLayout}
                 onGenerateTryOn={handleGenerateTryOn}
-                tryOnLoading={tryOnLoading}
+                tryOnLoading={!!tryOn[activeOutfit.id]?.loading}
+                tryOnReady={tryOnReady}
+                tryOnInfo={tryOn[activeOutfit.id] || null}
               />
             </div>
 
@@ -635,6 +889,11 @@ export default function TomorrowStylistView({
                       <span className="px-2.5 py-0.5 rounded-full bg-stone border border-sand text-[11px] text-mocha">
                         {activeOutfit.occasion}
                       </span>
+                      {activeOutfit.source === "stylist" && (
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-0.5 rounded-full bg-terracotta/10 border border-terracotta/40 text-[11px] text-charcoal">
+                          <Sparkles className="w-3 h-3 text-terracotta" /> 造型师提案
+                        </span>
+                      )}
                       <span className="text-xs text-warmgray">
                         审美契合度 {activeOutfit.aesthetic_score}%
                       </span>
@@ -643,7 +902,15 @@ export default function TomorrowStylistView({
                       {activeOutfit.title}
                     </h2>
                     <p className="text-xs text-warmgray mt-1">
+                      {activeOutfit.source === "stylist" && activeOutfit.theme && activeOutfit.theme !== activeOutfit.subtitle && (
+                        <span className="block mb-1 text-charcoal">创意主题：{activeOutfit.theme}</span>
+                      )}
                       {activeOutfit.subtitle}
+                      {activeOutfit.taste_note && (
+                        <span className="block mt-1.5 text-[11px] text-terracotta">
+                          {activeOutfit.taste_note}
+                        </span>
+                      )}
                     </p>
                   </div>
 
