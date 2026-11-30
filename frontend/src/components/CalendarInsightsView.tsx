@@ -1,5 +1,6 @@
 "use client";
 
+import { thumb } from "@/lib/images";
 import React, { useState, useEffect } from "react";
 import {
   Calendar as CalendarIcon,
@@ -197,7 +198,7 @@ export default function CalendarInsightsView({
                       className="shrink-0 w-24 aspect-[3/4] rounded-xl overflow-hidden border border-sand bg-white"
                     >
                       <img
-                        src={log.outfit.tryon_image_path}
+                        src={thumb(log.outfit.tryon_image_path, 320)}
                         alt={`${log.outfit.title} 试穿效果`}
                         className="w-full h-full object-cover"
                       />
@@ -236,7 +237,7 @@ export default function CalendarInsightsView({
                             className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-sand"
                           >
                             <img
-                              src={g.image_url}
+                              src={thumb(g.image_url, 200)}
                               alt={g.name}
                               className="w-6 h-6 object-contain"
                             />
@@ -294,7 +295,7 @@ export default function CalendarInsightsView({
                     </span>
                     <div className="w-10 h-12 rounded-xl bg-stone border border-sand flex items-center justify-center p-1">
                       <img
-                        src={g.image_url}
+                        src={thumb(g.image_url, 200)}
                         alt={g.name}
                         className="max-h-full max-w-full object-contain"
                       />
@@ -345,7 +346,7 @@ export default function CalendarInsightsView({
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-12 rounded-xl bg-stone border border-sand flex items-center justify-center p-1">
                         <img
-                          src={g.image_url}
+                          src={thumb(g.image_url, 200)}
                           alt={g.name}
                           className="max-h-full max-w-full object-contain"
                         />

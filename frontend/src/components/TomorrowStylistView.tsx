@@ -1,5 +1,6 @@
 "use client";
 
+import { thumb } from "@/lib/images";
 import React, { useState, useEffect } from "react";
 import {
   Sparkles,
@@ -644,7 +645,7 @@ export default function TomorrowStylistView({
                       }`}
                     >
                       <img
-                        src={imgUrl}
+                        src={thumb(imgUrl, 200)}
                         alt={g.name}
                         className="w-7 h-8 object-contain rounded bg-white/80 p-0.5"
                       />
@@ -848,7 +849,7 @@ export default function TomorrowStylistView({
                           <Loader2 className="w-3.5 h-3.5 animate-spin" /> 生成中 {Math.round(st.elapsed)}s
                         </span>
                       ) : isRealTryOn(o) ? (
-                        <img src={o.tryon_image_path} alt={o.title} className="w-full h-full object-cover" />
+                        <img src={thumb(o.tryon_image_path, 800)} alt={o.title} loading="lazy" className="w-full h-full object-cover" />
                       ) : (
                         <span className="text-xs text-warmgray px-4 text-center">
                           {st?.error || "还没试穿"}
@@ -963,7 +964,7 @@ export default function TomorrowStylistView({
                       >
                         <div className="w-12 h-14 rounded-xl bg-white border border-sand flex items-center justify-center p-1 shrink-0">
                           <img
-                            src={g.image_url}
+                            src={thumb(g.image_url, 200)}
                             alt={g.name}
                             className="max-h-full max-w-full object-contain"
                           />

@@ -1,5 +1,6 @@
 "use client";
 
+import { thumb } from "@/lib/images";
 import React, { useEffect, useState } from "react";
 import { Shirt, Check, RefreshCw, Trash2, Sparkles, AlertCircle } from "lucide-react";
 import { readError, waitForJob } from "@/lib/tryonJobs";
@@ -206,7 +207,7 @@ export default function TryOnSetupCard({ bodyPhotos, onSaved }: Props) {
           <div className="flex gap-4 mt-3">
             <div className="w-28 aspect-[3/4] rounded-xl bg-linen border border-sand overflow-hidden flex items-center justify-center shrink-0">
               {form.model_image_path ? (
-                <img src={form.model_image_path} alt="试穿模特" className="w-full h-full object-cover" />
+                <img src={thumb(form.model_image_path, 320)} alt="试穿模特" className="w-full h-full object-cover" />
               ) : (
                 <span className="text-[11px] text-warmgray">未设置</span>
               )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { thumb } from "@/lib/images";
 import React, { useState, useRef, useEffect } from "react";
 import {
   Sparkles,
@@ -237,7 +238,7 @@ export default function LookbookCanvas({
                 }`}
               >
                 <img
-                  src={item.image_url}
+                  src={thumb(item.image_url, 800)}
                   alt={item.name}
                   draggable={false}
                   className="w-full h-auto object-contain drop-shadow-[0_10px_18px_rgba(28,27,25,0.12)] pointer-events-none"
@@ -319,7 +320,7 @@ export default function LookbookCanvas({
           {outfit.tryon_image_path ? (
             <div className="relative w-full h-full flex flex-col items-center">
               <img
-                src={outfit.tryon_image_path}
+                src={thumb(outfit.tryon_image_path, 1200)}
                 alt={isRealTryOn ? "AI 模特试穿效果" : "全身照与单品同框画报"}
                 className={`w-full h-full object-contain rounded-xl ${tryOnLoading ? "opacity-40" : ""}`}
               />

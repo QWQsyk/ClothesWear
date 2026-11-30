@@ -23,7 +23,7 @@ from ..auth import current_user_id
 from ..database import IMAGES_DIR, SessionLocal
 from ..models import Garment, ImageAsset, Outfit, TryOnSettings, UserProfile
 
-_HIDDEN = {"_trash"}
+_HIDDEN = {"_trash", "_thumbs"}  # _thumbs: cached thumbnails, served via thumbnail()
 
 
 def resolve(rel: str) -> Optional[Path]:
@@ -101,3 +101,33 @@ def ensure_viewable(db: Session, url: Optional[str]) -> None:
         if uid is None and url.startswith("/images/"):
             return  # system scope (scripts / tests)
         raise HTTPException(status_code=400, detail="图片不存在或无权使用")
+
+
+THUMB_WIDTH = 500  # list cards are ~250px wide; 2x for retina screens
+# sizes the frontend may ask for with ?w= (a fixed set, so nobody can fill the disk with variants)
+THUMB_WIDTHS = (200, 320, 500, 800, 1200)
+
+
+def thumb_width(requested: int) -> int:
+    """Smallest allowed width that is at least the requested one."""
+    return next((w for w in THUMB_WIDTHS if w >= requested), THUMB_WIDTHS[-1])
+
+
+def thumbnail(src: Path, width: int = THUMB_WIDTH) -> Path:
+    """WebP thumbnail of an image (transparency kept), generated once and cached under _thumbs/."""
+    from PIL import Image
+
+    width = thumb_width(width)
+    rel = src.relative_to(IMAGES_DIR.resolve())
+    sub = "" if width == THUMB_WIDTH else f"w{width}/"  # 500px keeps its original cache location
+    out = IMAGES_DIR / "_thumbs" / f"{sub}{rel.with_suffix('.webp')}"
+    if out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src) as im:
+        im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
+        im.thumbnail((width, width * 2), Image.Resampling.LANCZOS)  # never upscales
+        tmp = out.with_suffix(".tmp.webp")
+        im.save(tmp, "WEBP", quality=82, method=6)
+    tmp.replace(out)  # atomic: a parallel request never sees a half-written file
+    return out

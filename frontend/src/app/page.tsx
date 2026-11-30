@@ -1,5 +1,6 @@
 "use client";
 
+import { thumb } from "@/lib/images";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Plus,
@@ -465,8 +466,10 @@ export default function HomePage() {
                       {/* 3:4 Gallery Frame */}
                       <div className="relative aspect-[3/4] w-full bg-[#F4F1EA] flex items-center justify-center p-6 overflow-hidden">
                         <img
-                          src={displayUrl}
+                          src={thumb(displayUrl, 500)}
                           alt={g.name}
+                          loading="lazy"
+                          decoding="async"
                           className="max-h-full max-w-full object-contain transition-transform duration-500 group-hover:scale-105 drop-shadow-[0_10px_20px_rgba(28,27,25,0.1)]"
                         />
 

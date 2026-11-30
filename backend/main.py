@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .database import Base, SessionLocal, engine, get_db
 from .auth import require_admin, require_user, system_scope
 from .models import User
-from .services.image_access import can_view, resolve
+from .services.image_access import THUMB_WIDTH, can_view, resolve, thumbnail
 from .routers import admin, auth, calendar, keys, rating, settings, stylist, tryon, wardrobe
 from .migrations import ensure_columns
 from .services.secret_box import encrypt_existing
@@ -60,12 +60,18 @@ app.add_middleware(
 
 
 @app.get("/images/{rel:path}", include_in_schema=False)
-def serve_image(rel: str, request: Request, user: User = Depends(require_user),
-                db: Session = Depends(get_db)):
-    """Photos are private: only the account that owns (or references) a file can load it."""
+def serve_image(rel: str, request: Request, thumb: bool = False, w: int = 0,
+                user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """Photos are private: only the account that owns (or references) a file can load it.
+    ``?thumb=1`` (500px) or ``?w=<width>`` returns a small WebP version, same access rule as the original."""
     path = resolve(rel)
     if path is None or not can_view(db, "/images/" + rel.lstrip("/"), user.id):
         raise HTTPException(status_code=404, detail="Not found")
+    if thumb or w > 0:
+        try:
+            path = thumbnail(path, w or THUMB_WIDTH)
+        except Exception:  # unreadable image: fall back to the original rather than a broken card
+            pass
     # private: browsers may cache it, shared proxies/CDNs must not
     return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 

@@ -308,3 +308,45 @@ def test_upload_limits(real_auth, image_dir, monkeypatch):
     monkeypatch.setenv("CW_MAX_STORAGE_MB", "0")
     r = friend.post("/api/settings/profile/photo", files={"file": ("x.png", png, "image/png")})
     assert r.status_code == 413 and "空间" in r.json()["detail"]
+
+
+def test_thumbnails_follow_the_same_access_rule(real_auth, image_dir):
+    import io
+    from PIL import Image
+    S = real_auth
+    buf = io.BytesIO()
+    Image.new("RGBA", (1200, 1600), (10, 20, 30, 128)).save(buf, "PNG")
+    (image_dir / "cutouts" / "big.png").write_bytes(buf.getvalue())
+    owner, _ = _client("owner")
+    friend, _ = _client("friend")
+    db = S()
+    with system_scope():
+        db.query(Garment).filter(Garment.name == "旧白T").update({"cutout_image_path": "/images/cutouts/big.png"})
+        db.commit()
+    db.close()
+    r = owner.get("/images/cutouts/big.png?thumb=1")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+    im = Image.open(io.BytesIO(r.content))
+    assert im.width == 500 and im.mode == "RGBA"  # resized, transparency kept
+    assert len(r.content) < len(buf.getvalue())
+    assert friend.get("/images/cutouts/big.png?thumb=1").status_code == 404
+    assert owner.get("/images/_thumbs/cutouts/big.webp").status_code == 404  # cache not directly reachable
+
+
+def test_thumbnail_widths(real_auth, image_dir):
+    import io
+    from PIL import Image
+    S = real_auth
+    buf = io.BytesIO()
+    Image.new("RGB", (1600, 2000), (200, 100, 50)).save(buf, "PNG")
+    (image_dir / "originals" / "photo.png").write_bytes(buf.getvalue())
+    owner, _ = _client("owner")
+    db = S()
+    with system_scope():
+        db.query(Garment).filter(Garment.name == "旧白T").update({"original_image_path": "/images/originals/photo.png"})
+        db.commit()
+    db.close()
+    sizes = {w: Image.open(io.BytesIO(owner.get(f"/images/originals/photo.png?w={w}").content)).width
+             for w in (200, 300, 800, 5000)}
+    assert sizes == {200: 200, 300: 320, 800: 800, 5000: 1200}  # snapped to the allowed set, capped
+    assert len(list((image_dir / "_thumbs").rglob("*.webp"))) == 4

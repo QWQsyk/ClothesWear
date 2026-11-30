@@ -1,5 +1,6 @@
 "use client";
 
+import { thumb } from "@/lib/images";
 import { useAuth } from "@/components/AuthGate";
 import AccountSecurityCard from "@/components/AccountSecurityCard";
 import UserManagementCard from "@/components/UserManagementCard";
@@ -563,7 +564,7 @@ export default function ProfileAndSettingsView({
                       className="relative group aspect-[3/4] rounded-2xl overflow-hidden bg-linen border border-sand"
                     >
                       <img
-                        src={p.url}
+                        src={thumb(p.url, 500)}
                         alt={p.label}
                         className="w-full h-full object-cover"
                       />
