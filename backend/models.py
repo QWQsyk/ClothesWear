@@ -183,6 +183,8 @@ class User(Base):
     username = Column(String(64), unique=True, index=True, nullable=False)
     password_hash = Column(String(300), nullable=False)
     is_admin = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)  # admins can disable an account
+    must_change_password = Column(Boolean, default=False)  # set after an admin reset
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

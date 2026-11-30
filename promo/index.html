@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ATELIER CLOTHESWEAR · 宣传片</title>
+<style>
+  :root{
+    --linen:#FAF8F5; --stone:#F3F0EA; --sand:#E6E2DA; --charcoal:#1C1B19;
+    --warmgray:#78736A; --mocha:#3D352E; --terra:#B87D5B;
+    --serif: Georgia, "Songti SC", "Noto Serif SC", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#111;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center;height:100vh}
+  #stage{width:1920px;height:1080px;position:relative;overflow:hidden;background:var(--linen);
+    color:var(--charcoal);font-family:var(--sans);-webkit-font-smoothing:antialiased;transform-origin:center}
+  .scene{position:absolute;inset:0;display:none}
+  .abs{position:absolute}
+  .serif{font-family:var(--serif)}
+  .g{position:absolute;object-fit:contain;filter:drop-shadow(0 18px 24px rgba(40,30,20,.16))}
+  .label{font-size:20px;letter-spacing:.35em;color:var(--warmgray);text-transform:uppercase}
+  .num{font-family:var(--serif);font-size:180px;line-height:1;color:var(--terra);font-style:italic}
+  .h1{font-family:var(--serif);font-size:84px;line-height:1.15;font-weight:400;letter-spacing:.02em}
+  .body{font-size:30px;line-height:1.7;color:var(--warmgray)}
+  .ch{display:inline-block;white-space:pre}
+  .pill{display:inline-block;padding:12px 26px;border:1.5px solid var(--charcoal);border-radius:999px;font-size:26px;margin:0 14px 16px 0;background:var(--linen)}
+  .card{background:#fff;border-radius:6px;box-shadow:0 30px 60px rgba(40,30,20,.10)}
+  /* chrome */
+  #frame{position:absolute;inset:36px;border:1px solid rgba(28,27,25,.18);pointer-events:none;z-index:50}
+  #brand{position:absolute;left:64px;top:52px;font-size:16px;letter-spacing:.4em;color:var(--warmgray);z-index:51}
+  #chap{position:absolute;right:64px;top:52px;font-size:16px;letter-spacing:.4em;color:var(--warmgray);z-index:51}
+  #prog{position:absolute;left:36px;bottom:36px;height:2px;background:var(--terra);z-index:51}
+  /* controls (preview only) */
+  #ctl{position:fixed;left:0;right:0;bottom:0;padding:10px 16px;display:flex;gap:12px;align-items:center;background:rgba(0,0,0,.6);color:#eee;font:13px var(--sans);z-index:99}
+  #ctl input{flex:1}
+  body.render #ctl{display:none}
+  /* scene specifics */
+  .tag{display:flex;justify-content:space-between;border-bottom:1px solid var(--sand);padding:18px 0;font-size:28px;width:560px}
+  .tag b{font-weight:400;color:var(--warmgray);letter-spacing:.2em;font-size:22px;align-self:center}
+  .rule{font-size:30px;padding:18px 0;border-bottom:1px solid var(--sand);display:flex;gap:22px;align-items:center;width:600px}
+  .rule i{font-style:normal;color:var(--terra);font-family:var(--serif);font-size:26px;width:44px}
+  .bubble{position:absolute;max-width:640px;padding:22px 30px;font-size:30px;line-height:1.5;border-radius:28px}
+  .bubble.me{right:0;background:var(--charcoal);color:var(--linen);border-bottom-right-radius:6px}
+  .bubble.ai{left:0;background:#fff;color:var(--charcoal);border-bottom-left-radius:6px;box-shadow:0 12px 30px rgba(40,30,20,.08)}
+  .day{position:absolute;width:118px;height:118px;border-top:1px solid var(--sand);font-size:20px;color:var(--warmgray);padding:8px}
+  .day img{position:absolute;right:6px;bottom:6px;width:70px;height:70px;object-fit:contain}
+  .rank{display:flex;align-items:center;gap:22px;padding:14px 0;border-bottom:1px solid var(--sand);font-size:26px;width:560px}
+  .rank img{width:76px;height:76px;object-fit:contain;background:var(--stone);border-radius:4px}
+  .rank span.c{margin-left:auto;font-family:var(--serif);color:var(--terra);font-size:30px}
+  .col3{position:absolute;top:470px;width:460px}
+  .col3 .t{font-family:var(--serif);font-size:48px;margin-bottom:22px}
+  .col3 .d{font-size:26px;line-height:1.75;color:var(--warmgray)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="frame"></div>
+  <div id="brand">ATELIER · CLOTHESWEAR</div>
+  <div id="chap"></div>
+  <div id="prog"></div>
+
+  <!-- S1 opening -->
+  <section class="scene" id="s1">
+    <div class="abs" id="s1line" style="left:260px;top:560px;height:1px;background:var(--charcoal)"></div>
+    <div class="abs serif" id="s1title" style="left:0;right:0;top:380px;text-align:center;font-size:190px;letter-spacing:.32em;padding-left:.32em">ATELIER</div>
+    <div class="abs" id="s1sub" style="left:0;right:0;top:610px;text-align:center;font-size:34px;letter-spacing:.5em;color:var(--warmgray)">CLOTHESWEAR</div>
+    <div class="abs" id="s1sub2" style="left:0;right:0;top:680px;text-align:center;font-size:30px;letter-spacing:.3em;color:var(--charcoal)">本地私人数字衣橱 · 明日穿搭造型室</div>
+  </section>
+
+  <!-- S2 question -->
+  <section class="scene" id="s2">
+    <div id="s2pile"></div>
+    <div class="abs h1" id="s2q" style="left:0;right:0;top:420px;text-align:center;font-size:140px">明天，穿什么？</div>
+    <div class="abs body" id="s2sub" style="left:0;right:0;top:640px;text-align:center">衣柜满满，却总觉得没衣服穿。</div>
+  </section>
+
+  <!-- S3 intake -->
+  <section class="scene" id="s3">
+    <div class="abs" style="left:150px;top:200px">
+      <div class="num" id="s3num">01</div>
+      <div class="label" style="margin:20px 0 34px">Smart Intake · 智能入库</div>
+      <div class="h1" id="s3h">拍一张，<br>就入库。</div>
+      <div class="body" id="s3b" style="margin-top:30px">自动抠出透明底，<br>识别品类、材质、色调与适宜温区。</div>
+    </div>
+    <div class="abs card" id="s3card" style="left:880px;top:180px;width:480px;height:600px;overflow:hidden">
+      <img id="s3orig" src="assets/orig_coat.png" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+      <div id="s3cutwrap" style="position:absolute;inset:0;background:var(--stone)">
+        <img src="assets/taobao_bf73deea3d_cut.png" style="position:absolute;left:30px;top:30px;width:420px;height:540px;object-fit:contain;filter:drop-shadow(0 14px 20px rgba(40,30,20,.18))">
+      </div>
+      <div id="s3scan" style="position:absolute;left:0;right:0;height:3px;background:var(--terra);box-shadow:0 0 30px 6px rgba(184,125,91,.55)"></div>
+    </div>
+    <div class="abs" id="s3tags" style="left:1420px;top:200px;width:380px">
+      <div class="tag" style="width:380px"><b>品类</b>外套 · 大衣</div>
+      <div class="tag" style="width:380px"><b>材质</b>羊毛呢</div>
+      <div class="tag" style="width:380px"><b>色温</b>暖调</div>
+      <div class="tag" style="width:380px"><b>版型</b>H 型宽松</div>
+      <div class="tag" style="width:380px"><b>温区</b>5 – 15°C</div>
+      <div style="display:flex;gap:18px;align-items:center;margin-top:34px" id="s3swatch">
+        <div style="width:84px;height:84px;border-radius:50%;background:#7C5E40"></div>
+        <div style="width:56px;height:56px;border-radius:50%;background:#EEE9E0;border:1px solid var(--sand)"></div>
+        <div><div style="font-size:28px">焦糖棕</div><div style="font-size:20px;color:var(--warmgray);letter-spacing:.15em">#7C5E40 · 主色</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- S4 tomorrow stylist -->
+  <section class="scene" id="s4">
+    <div class="abs" style="left:150px;top:150px">
+      <div class="label">02 · Tomorrow's Look · 明日穿搭</div>
+      <div class="h1" id="s4h" style="margin-top:26px;font-size:72px">明天 8°C，<br>AI 已经替你搭好了。</div>
+    </div>
+    <div class="abs card" id="s4wx" style="left:150px;top:470px;width:520px;padding:36px 40px">
+      <div class="label" style="font-size:18px">明天 · 多云</div>
+      <div class="serif" style="font-size:96px;margin:10px 0">8°<span style="color:var(--warmgray);font-size:60px"> / 16°</span></div>
+      <div style="font-size:24px;color:var(--warmgray)">温差 8° · 降水概率 10% · 早晚需叠穿</div>
+    </div>
+    <div class="abs" id="s4board" style="left:720px;top:130px;width:620px;height:820px;background:var(--stone);border-radius:6px"></div>
+    <div class="abs" id="s4rules" style="left:1400px;top:180px">
+      <div class="label" style="font-size:18px;margin-bottom:10px">造型师黄金法则</div>
+      <div class="rule" style="width:400px"><i>I</i>同色系 · 冷暖呼应</div>
+      <div class="rule" style="width:400px"><i>II</i>上下廓形比例平衡</div>
+      <div class="rule" style="width:400px"><i>III</i>材质肌理碰撞</div>
+      <div class="rule" style="width:400px"><i>IV</i>早晚温差叠穿</div>
+    </div>
+    <div class="abs" id="s4note" style="left:1400px;top:640px;width:400px;font-size:24px;line-height:1.75;color:var(--mocha);font-family:var(--serif);font-style:italic"></div>
+  </section>
+
+  <!-- S5 chat -->
+  <section class="scene" id="s5">
+    <div class="abs" style="left:150px;top:150px">
+      <div class="label">03 · Conversational Styling · 对话微调</div>
+      <div class="h1" style="margin-top:26px;font-size:72px">说一句，<br>就换一件。</div>
+    </div>
+    <div class="abs" id="s5board" style="left:150px;top:440px;width:760px;height:500px;background:var(--stone);border-radius:6px"></div>
+    <div class="abs" id="s5chat" style="left:1000px;top:200px;width:780px;height:740px"></div>
+  </section>
+
+  <!-- S6 lookbook -->
+  <section class="scene" id="s6">
+    <div class="abs serif" id="s6big" style="left:0;right:0;top:120px;text-align:center;font-size:300px;letter-spacing:.06em;color:var(--sand)">LOOKBOOK</div>
+    <div id="s6items"></div>
+    <svg id="s6cursor" class="abs" width="44" height="44" viewBox="0 0 24 24" style="z-index:5"><path d="M4 2l16 9-7 2-3 7z" fill="#1C1B19" stroke="#FAF8F5" stroke-width="1.2"/></svg>
+    <div class="abs" id="s6sel" style="border:1.5px dashed var(--terra);z-index:4"></div>
+    <div class="abs" style="left:150px;bottom:110px">
+      <div class="label">04 · Lookbook Canvas · 拼贴画布</div>
+      <div class="serif" id="s6cap" style="font-size:56px;margin-top:16px">拖拽、缩放、旋转——一键合成画报。</div>
+    </div>
+    <div class="abs serif" id="s6vol" style="right:150px;bottom:110px;text-align:right;font-size:30px;font-style:italic;color:var(--warmgray)">No. 12 · Autumn / Winter</div>
+  </section>
+
+  <!-- S7 calendar -->
+  <section class="scene" id="s7">
+    <div class="abs" style="left:150px;top:150px">
+      <div class="label">05 · Calendar & Revival · 日历与唤醒</div>
+      <div class="h1" style="margin-top:26px;font-size:64px">穿过的都记得，<br>落灰的也不会忘。</div>
+    </div>
+    <div class="abs" id="s7cal" style="left:150px;top:430px;width:840px;height:560px"></div>
+    <div class="abs" id="s7rank" style="left:1180px;top:170px"></div>
+  </section>
+
+  <!-- S8 privacy & ai -->
+  <section class="scene" id="s8">
+    <div class="abs" style="left:150px;top:160px">
+      <div class="label">06 · Yours, Locally · 数据在你手里</div>
+      <div class="h1" style="margin-top:26px;font-size:72px">你的衣橱，只属于你。</div>
+    </div>
+    <div class="col3" style="left:150px"><div class="t">本地运行</div><div class="d">一行命令启动，<br>照片与数据都在自己电脑上。<br>也可 Docker 部署到服务器。</div></div>
+    <div class="col3" style="left:730px"><div class="t">多账号隔离</div><div class="d">每个账号只看得到自己的衣橱，<br>图片按归属鉴权，<br>API Key 加密保存。</div></div>
+    <div class="col3" style="left:1310px"><div class="t">双模 AI</div><div class="d">OpenAI 兼容接口与本地 Ollama<br>自由切换；没有 Key，<br>本地审美规则引擎照样能搭。</div></div>
+    <div class="abs" id="s8pills" style="left:150px;top:840px;width:1640px">
+      <span class="pill">SiliconFlow</span><span class="pill">Qwen-VL</span><span class="pill">OpenRouter</span><span class="pill">OpenAI</span><span class="pill">Ollama</span><span class="pill" style="background:var(--charcoal);color:var(--linen)">本地规则引擎</span>
+    </div>
+  </section>
+
+  <!-- S9 end -->
+  <section class="scene" id="s9">
+    <div id="s9ring"></div>
+    <div class="abs serif" id="s9title" style="left:0;right:0;top:330px;text-align:center;font-size:150px;letter-spacing:.3em;padding-left:.3em">ATELIER</div>
+    <div class="abs serif" id="s9slogan" style="left:0;right:0;top:540px;text-align:center;font-size:58px;font-style:italic">让衣橱，替你思考。</div>
+    <div class="abs" id="s9cmd" style="left:0;right:0;top:700px;text-align:center">
+      <span style="display:inline-block;padding:18px 36px;background:var(--charcoal);color:var(--linen);font:28px Menlo,monospace;border-radius:6px">./start.sh</span>
+      <span style="display:inline-block;margin-left:24px;padding:18px 36px;border:1.5px solid var(--charcoal);font:28px Menlo,monospace;border-radius:6px">docker compose up -d</span>
+    </div>
+  </section>
+</div>
+
+<div id="ctl"><button id="play">⏸</button><input id="scrub" type="range" min="0" max="50" step="0.01" value="0"><span id="tc">0.00</span></div>
+
+<script>
+const DUR = 50;
+const A = n => `assets/${n}_cut.png`;
+const G = {
+  coatBlack:A('taobao_689066b416'), trench:A('taobao_c24a084684'), coatBrown:A('taobao_bf73deea3d'),
+  knit:A('shop_top_oatmeal_knit'), navyKnit:A('taobao_4a8c0f9f35'), wide:A('taobao_a30f779453'),
+  jeans:A('taobao_bc760886b5'), boots:A('taobao_cb96d25cfe'), bag:A('shop_acc_black_bag'),
+  samba:A('shop_shoe_samba_trainer'), down:A('taobao_c2fbfdea53'), slip:A('taobao_e7fc476f29'),
+  skirt:A('taobao_eb073e854a'), shirt:A('taobao_24f24b04d0'), loafer:A('taobao_c74e74fe05'),
+  cardi:A('taobao_5016963858'), greyJeans:A('taobao_cfd41d4a8a'), belt:A('taobao_00ea4b0ef8'),
+};
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const clamp = (x,a=0,b=1) => Math.min(b, Math.max(a, x));
+const P = (t,a,b) => clamp((t-a)/(b-a));
+const eo = x => 1 - Math.pow(1-x, 3);
+const eo5 = x => 1 - Math.pow(1-x, 5);
+const eio = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x+2, 3)/2;
+const eback = x => { const c=1.4; return 1 + (c+1)*Math.pow(x-1,3) + c*Math.pow(x-1,2); };
+const lerp = (a,b,x) => a + (b-a)*x;
+function tf(el, o, x=0, y=0, s=1, r=0){
+  el.style.opacity = o;
+  el.style.transform = `translate(${x}px,${y}px) scale(${s}) rotate(${r}deg)`;
+}
+// rise-in helper: appear at time a over d seconds
+function rise(el, t, a, d=.8, dy=40){ const k = eo(P(t,a,a+d)); tf(el, k, 0, (1-k)*dy); }
+function splitChars(el){
+  const txt = el.innerHTML; el.innerHTML = '';
+  const parts = txt.split(/(<br>)/);
+  const spans = [];
+  parts.forEach(p => {
+    if (p === '<br>') { el.appendChild(document.createElement('br')); return; }
+    [...p].forEach(c => { const s = document.createElement('span'); s.className='ch'; s.textContent=c; el.appendChild(s); spans.push(s); });
+  });
+  return spans;
+}
+function charsIn(spans, t, a, step=.05, d=.7, dy=50){
+  spans.forEach((s,i) => { const k = eo(P(t, a+i*step, a+i*step+d)); tf(s, k, 0, (1-k)*dy); });
+}
+function img(src, parent, w, h){
+  const i = document.createElement('img'); i.src = src; i.className='g';
+  i.style.width = w+'px'; i.style.height = h+'px'; i.style.left='0'; i.style.top='0';
+  parent.appendChild(i); return i;
+}
+function place(el, o, x, y, s=1, r=0){ el.style.opacity=o; el.style.transform=`translate(${x}px,${y}px) scale(${s}) rotate(${r}deg)`; }
+function typed(el, text, t, a, cps=18){ const n = Math.floor(clamp((t-a)*cps, 0, text.length)); el.textContent = text.slice(0,n) + (t>a && n<text.length ? '▍' : ''); }
+
+// ---------- scenes ----------
+const scenes = [
+  {id:'s1', a:0,    b:4.6,  chap:''},
+  {id:'s2', a:4.6,  b:9.2,  chap:''},
+  {id:'s3', a:9.2,  b:16,   chap:'01 / 06'},
+  {id:'s4', a:16,   b:23.6, chap:'02 / 06'},
+  {id:'s5', a:23.6, b:31,   chap:'03 / 06'},
+  {id:'s6', a:31,   b:36.6, chap:'04 / 06'},
+  {id:'s7', a:36.6, b:42,   chap:'05 / 06'},
+  {id:'s8', a:42,   b:46.4, chap:'06 / 06'},
+  {id:'s9', a:46.4, b:50,   chap:''},
+];
+const FADE = .45;
+
+// S1
+const s1chars = splitChars($('s1title'));
+// S2 pile
+const pileSrc = [G.coatBlack,G.trench,G.knit,G.jeans,G.boots,G.bag,G.down,G.slip,G.skirt,G.shirt,G.loafer,G.cardi,G.navyKnit,G.wide];
+const pilePos = [[120,120,-12],[1480,90,10],[360,700,8],[1600,620,-8],[180,430,14],[1250,780,-6],[700,60,-4],[1060,40,9],[1350,380,6],[520,330,-10],[880,820,12],[60,760,-14],[1700,330,4],[960,560,-7]];
+const pile = pileSrc.map(s => img(s, $('s2pile'), 260, 300));
+const s2chars = splitChars($('s2q'));
+// S4 board
+const s4items = [
+  [G.trench, 40, 40, 300, 420], [G.knit, 330, 60, 250, 280],
+  [G.wide, 330, 360, 250, 360], [G.boots, 60, 560, 220, 200], [G.bag, 120, 470, 150, 120],
+].map(([s,x,y,w,h]) => ({el: img(s, $('s4board'), w, h), x, y}));
+const s4rules = [...$('s4rules').querySelectorAll('.rule')];
+const s4noteTxt = '“驼色风衣叠在燕麦羊绒毛衣外，同属暖调大地色；阔腿裤拉长下身比例。早晚穿外套，午后脱下也成立。”';
+// S5 board
+const s5 = {
+  coat:  img(G.trench, $('s5board'), 240, 330), down: img(G.down, $('s5board'), 240, 330),
+  knit:  img(G.knit, $('s5board'), 200, 230), wide: img(G.wide, $('s5board'), 180, 300),
+  boots: img(G.boots, $('s5board'), 170, 160), samba: img(G.samba, $('s5board'), 190, 160),
+};
+const chat = [
+  {me:true, txt:'换双运动鞋', at:24.4},
+  {me:false, txt:'好，换成米白德训鞋，和燕麦色更呼应。', at:25.4},
+  {me:true, txt:'明天降温，换件更保暖的外套', at:27.2},
+  {me:false, txt:'已换成雾霾蓝短款羽绒服——冷暖撞色，更有精神。', at:28.2},
+];
+let cy = 0;
+chat.forEach(c => {
+  const b = document.createElement('div'); b.className = 'bubble ' + (c.me?'me':'ai'); b.textContent = c.txt;
+  b.style.top = cy + 'px'; cy += c.me ? 130 : 170; $('s5chat').appendChild(b); c.el = b;
+});
+// S6 collage
+const s6def = [
+  [G.coatBlack, 380, 300, 330, 470, -6], [G.navyKnit, 760, 360, 260, 300, 5],
+  [G.greyJeans, 1060, 330, 240, 420, -3], [G.loafer, 1340, 600, 200, 170, 8],
+  [G.belt, 1300, 380, 220, 160, -12], [G.slip, 1520, 260, 220, 420, 4],
+];
+const s6items = s6def.map(([s,x,y,w,h,r]) => ({el: img(s, $('s6items'), w, h), x, y, w, h, r}));
+// S7 calendar
+const calThumbs = [G.knit,G.jeans,G.trench,G.shirt,G.boots,G.cardi,G.wide,G.coatBrown,G.navyKnit,G.bag,G.skirt,G.down,G.loafer,G.greyJeans,G.samba,G.slip,G.coatBlack,G.belt];
+const days = [];
+const wk = ['一','二','三','四','五','六','日'];
+wk.forEach((w,i) => { const d=document.createElement('div'); d.className='abs'; d.style.cssText=`left:${i*120}px;top:-40px;font-size:20px;color:var(--warmgray);letter-spacing:.2em`; d.textContent=w; $('s7cal').appendChild(d); });
+for (let i=0;i<28;i++){
+  const d = document.createElement('div'); d.className='day';
+  d.style.left = (i%7)*120+'px'; d.style.top = Math.floor(i/7)*130+'px';
+  d.innerHTML = `<span>${i+1}</span>`;
+  let im = null;
+  if (i < 25 && (i*7)%5 !== 3) { im = document.createElement('img'); im.src = calThumbs[i % calThumbs.length]; d.appendChild(im); }
+  $('s7cal').appendChild(d); days.push({d, im, i});
+}
+const lockDay = days[25];
+lockDay.d.style.border = '2px solid var(--terra)';
+lockDay.d.innerHTML += `<div style="position:absolute;left:8px;bottom:8px;font-size:16px;color:var(--terra);letter-spacing:.1em">已锁定</div>`;
+const rankHTML = (title, rows) => `<div class="label" style="font-size:18px;margin:0 0 6px">${title}</div>` +
+  rows.map(([s,n,c]) => `<div class="rank"><img src="${s}"><span>${n}</span><span class="c">${c}</span></div>`).join('');
+$('s7rank').innerHTML = rankHTML('高频挚爱榜', [[G.knit,'燕麦米白羊绒毛衣','×14'],[G.jeans,'曜石黑牛仔裤','×11'],[G.trench,'驼色风衣','×9']])
+  + '<div style="height:44px"></div>' + rankHTML('压箱底唤醒榜', [[G.slip,'燕麦米白吊带裙','62 天未穿'],[G.skirt,'摩卡深棕半身裙','48 天未穿']]);
+const ranks = [...$('s7rank').children];
+// S8
+const s8cols = [...document.querySelectorAll('#s8 .col3')];
+const s8pills = [...$('s8pills').children];
+// S9
+const s9chars = splitChars($('s9title'));
+
+// ---------- render ----------
+function render(t){
+  // chrome
+  $('prog').style.width = (1848 * t/DUR) + 'px';
+  const cur = scenes.find(s => t >= s.a && t < s.b) || scenes[scenes.length-1];
+  $('chap').textContent = cur.chap;
+  const chromeO = t < 4.2 ? P(t, 2.6, 3.6) : (t > 46.4 ? 1 - P(t, 46.4, 47) : 1);
+  ['brand','chap','frame'].forEach(id => $(id).style.opacity = chromeO);
+
+  for (const s of scenes){
+    const el = $(s.id);
+    const vis = t >= s.a - .001 && t <= s.b + .001;
+    el.style.display = vis ? 'block' : 'none';
+    if (!vis) continue;
+    const fin = s.a === 0 ? 1 : P(t, s.a, s.a+FADE), fout = s.b === DUR ? 1 : 1 - P(t, s.b-FADE, s.b);
+    el.style.opacity = Math.min(fin, fout);
+    el.style.background = (s.id==='s4'||s.id==='s7') ? 'var(--stone)' : 'transparent';
+    R[s.id](t, s);
+  }
+}
+
+const R = {
+  s1(t){
+    $('s1line').style.width = (1400*eio(P(t,.2,1.6)))+'px';
+    charsIn(s1chars, t, .5, .1, 1.0, 70);
+    rise($('s1sub'), t, 1.6); rise($('s1sub2'), t, 2.0);
+    const z = 1 + .04*P(t,0,4.6); $('s1').style.transform = `scale(${z})`;
+  },
+  s2(t){
+    pile.forEach((el,i) => {
+      const [x,y,r] = pilePos[i];
+      const k = eo5(P(t, 4.6 + i*.08, 5.6 + i*.08));
+      const sx = (x-860)*1.8 + 860, sy = (y-400)*1.8 + 400;
+      const drift = Math.sin(t*.9 + i)*8;
+      const out = eio(P(t, 8.2 + (i%5)*.05, 9.1));
+      place(el, k*(1-out)*.92, lerp(sx,x,k) + (x-860)*out*.6, lerp(sy,y,k) + drift + (y-400)*out*.6, .85 + .1*k, r + (1-k)*30);
+    });
+    charsIn(s2chars, t, 5.3, .09, .8, 60);
+    rise($('s2sub'), t, 6.6);
+  },
+  s3(t){
+    rise($('s3num'), t, 9.5, 1); rise($('s3h'), t, 9.8, 1); rise($('s3b'), t, 10.2, 1);
+    const ck = eo(P(t, 9.5, 10.4)); tf($('s3card'), ck, 0, (1-ck)*60);
+    const sc = eio(P(t, 10.8, 12.4));
+    const yy = sc * 600;
+    $('s3scan').style.top = (yy-1.5)+'px';
+    $('s3scan').style.opacity = sc>0 && sc<1 ? 1 : 0;
+    $('s3cutwrap').style.clipPath = `inset(0 0 ${600-yy}px 0)`;
+    const tags = [...$('s3tags').children];
+    tags.forEach((el,i) => { const k = eo(P(t, 12.4 + i*.18, 13.1 + i*.18)); tf(el, k, (1-k)*40, 0); });
+  },
+  s4(t){
+    rise($('s4h'), t, 16.3, 1);
+    rise($('s4wx'), t, 16.8, 1);
+    const bk = eo(P(t, 16.4, 17.2)); tf($('s4board'), bk, 0, (1-bk)*40);
+    s4items.forEach((it,i) => {
+      const k = eback(P(t, 17.3 + i*.28, 18.1 + i*.28));
+      place(it.el, clamp(k*1.5), it.x, it.y + (1-k)*-160, .9+.1*k, (1-k)*(i%2?14:-14));
+    });
+    s4rules.forEach((el,i) => { const k = eo(P(t, 18.8 + i*.35, 19.5 + i*.35)); tf(el, k, (1-k)*30, 0); });
+    $('s4rules').firstElementChild.style.opacity = P(t,18.5,19);
+    typed($('s4note'), s4noteTxt, t, 20.4, 26);
+  },
+  s5(t){
+    const bk = eo(P(t, 23.8, 24.4)); tf($('s5board'), bk, 0, (1-bk)*30);
+    // layout base positions inside board
+    const swapS = eio(P(t, 25.6, 26.3)), swapC = eio(P(t, 28.6, 29.3));
+    place(s5.coat,  1-swapC, 40, 60 - swapC*40, 1-.1*swapC, -swapC*8);
+    place(s5.down,  swapC, 40, 60 + (1-swapC)*40, .9+.1*swapC, (1-swapC)*8);
+    place(s5.knit,  1, 300, 50);
+    place(s5.wide,  1, 530, 120);
+    place(s5.boots, 1-swapS, 300, 310 - swapS*40, 1, -swapS*10);
+    place(s5.samba, swapS, 295, 310 + (1-swapS)*40, 1, (1-swapS)*10);
+    // highlight ring on swapped item
+    const ringS = Math.sin(Math.PI*P(t,25.6,26.8)), ringC = Math.sin(Math.PI*P(t,28.6,29.8));
+    s5.samba.style.filter = `drop-shadow(0 0 ${ringS*22}px rgba(184,125,91,${ringS*.9})) drop-shadow(0 18px 24px rgba(40,30,20,.16))`;
+    s5.down.style.filter = `drop-shadow(0 0 ${ringC*22}px rgba(184,125,91,${ringC*.9})) drop-shadow(0 18px 24px rgba(40,30,20,.16))`;
+    chat.forEach(c => { const k = eback(P(t, c.at, c.at+.5)); c.el.style.opacity = clamp(k*2); c.el.style.transform = `translateY(${(1-k)*30}px) scale(${.9+.1*k})`; c.el.style.transformOrigin = c.me ? 'right bottom' : 'left bottom'; });
+  },
+  s6(t){
+    const bigK = eo(P(t, 31.1, 32.2)); tf($('s6big'), bigK, 0, (1-bigK)*30, 1 + (1-bigK)*.05);
+    // cursor drags item 0 and rotates item 5
+    const drag = eio(P(t, 33.3, 34.4));
+    s6items.forEach((it,i) => {
+      const k = eo5(P(t, 31.4 + i*.15, 32.4 + i*.15));
+      let x = it.x, y = it.y, r = it.r, s = 1;
+      if (i === 0){ x = lerp(it.x - 120, it.x, drag); y = lerp(it.y + 60, it.y, drag); }
+      if (i === 5){ r = it.r + 18*(1 - eio(P(t, 34.6, 35.4))); }
+      place(it.el, k, x, y + (1-k)*120, (.8+.2*k)*s, r + (1-k)*20);
+    });
+    // cursor path
+    const c = $('s6cursor'), sel = $('s6sel');
+    let cx, cyy, co = P(t, 32.8, 33.1) * (1 - P(t, 35.6, 35.9));
+    const i0 = s6items[0], i5 = s6items[5];
+    if (t < 34.5){ cx = lerp(i0.x - 120 + 160, i0.x + 160, drag); cyy = lerp(i0.y + 60 + 230, i0.y + 230, drag); }
+    else { const m = eio(P(t, 34.5, 34.7)); const rr = eio(P(t,34.6,35.4)); cx = lerp(i0.x+160, i5.x + i5.w - 10, m) - rr*20; cyy = lerp(i0.y+230, i5.y - 10, m) + rr*30; }
+    place(c, co, cx, cyy);
+    const selO = (t > 33.1 && t < 34.5) ? 1 : (t >= 34.6 && t < 35.5 ? 1 : 0);
+    const tgt = t < 34.55 ? {x: (t<33.3? i0.x-120 : lerp(i0.x-120, i0.x, drag)), y: (t<33.3 ? i0.y+60 : lerp(i0.y+60, i0.y, drag)), w:i0.w, h:i0.h, r:i0.r} : {x:i5.x, y:i5.y, w:i5.w, h:i5.h, r: i5.r + 18*(1-eio(P(t,34.6,35.4)))};
+    sel.style.opacity = selO * co; sel.style.width = tgt.w+'px'; sel.style.height = tgt.h+'px';
+    sel.style.transform = `translate(${tgt.x}px,${tgt.y}px) rotate(${tgt.r}deg)`;
+    rise($('s6cap'), t, 32.2); rise($('s6vol'), t, 32.6);
+  },
+  s7(t){
+    days.forEach(({d, im, i}) => {
+      const k = eo(P(t, 36.9 + i*.05, 37.5 + i*.05)); d.style.opacity = k;
+      if (im){ const kk = eback(P(t, 37.4 + i*.06, 37.9 + i*.06)); im.style.opacity = clamp(kk*2); im.style.transform = `scale(${.5+.5*kk})`; }
+    });
+    const lk = eback(P(t, 39.4, 39.9));
+    lockDay.d.style.transform = `scale(${1 + .12*Math.sin(Math.PI*P(t,39.4,40.2))})`;
+    lockDay.d.style.background = `rgba(184,125,91,${.12*lk})`;
+    ranks.forEach((el,i) => { const k = eo(P(t, 37.6 + i*.2, 38.3 + i*.2)); tf(el, k, (1-k)*40, 0); });
+  },
+  s8(t){
+    s8cols.forEach((el,i) => rise(el, t, 42.5 + i*.3, .9));
+    s8pills.forEach((el,i) => { const k = eback(P(t, 43.8 + i*.12, 44.3 + i*.12)); el.style.opacity = clamp(k*2); el.style.transform = `scale(${.6+.4*k})`; });
+  },
+  s9(t){
+    charsIn(s9chars, t, 46.7, .08, 1.0, 60);
+    rise($('s9slogan'), t, 47.6, 1);
+    rise($('s9cmd'), t, 48.2, 1);
+  },
+};
+
+// ---------- playback ----------
+window.renderFrame = t => render(t);
+window.assetsReady = Promise.all([...document.images].map(i => i.decode().catch(()=>{})));
+const isRender = new URLSearchParams(location.search).has('render');
+if (isRender){ document.body.classList.add('render'); }
+else {
+  const fit = () => { const k = Math.min(innerWidth/1920, (innerHeight-44)/1080); $('stage').style.transform = `scale(${k})`; };
+  addEventListener('resize', fit); fit();
+  let playing = true, t0 = performance.now(), base = 0, t = 0;
+  const scrub = $('scrub');
+  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '⏸' : '▶'; base = t; t0 = performance.now(); };
+  scrub.oninput = () => { base = t = +scrub.value; t0 = performance.now(); render(t); };
+  assetsReady.then(() => {
+    const loop = now => {
+      if (playing){ t = base + (now - t0)/1000; if (t > DUR){ base = 0; t0 = now; t = 0; } scrub.value = t; $('tc').textContent = t.toFixed(2); render(t); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
+}
+render(0);
+</script>
+</body>
+</html>

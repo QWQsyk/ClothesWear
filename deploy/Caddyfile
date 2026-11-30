@@ -1,0 +1,29 @@
+# HTTPS reverse proxy. Caddy gets and renews the Let's Encrypt certificate for $DOMAIN by itself
+# (the domain's DNS must point at this server and ports 80/443 must be open).
+{$DOMAIN} {
+	encode zstd gzip
+
+	# uploads: a little above CW_MAX_UPLOAD_MB
+	request_body {
+		max_size 20MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	# API and photos go straight to FastAPI (it adds X-Forwarded-For for the login rate limit)
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /images/* {
+		reverse_proxy backend:8000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

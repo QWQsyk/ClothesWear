@@ -155,7 +155,17 @@ def user_from_token(db: Session, token: Optional[str]) -> Optional[User]:
     s = db.query(AuthSession).filter(AuthSession.token_hash == _token_hash(token)).first()
     if not s or s.expires_at < datetime.utcnow():
         return None
-    return db.query(User).filter(User.id == s.user_id).first()
+    user = db.query(User).filter(User.id == s.user_id).first()
+    if user is None or user.is_active is False:  # disabled accounts are logged out everywhere
+        return None
+    return user
+
+
+def drop_user_sessions(db: Session, user_id: int, keep_token: Optional[str] = None) -> None:
+    q = db.query(AuthSession).filter(AuthSession.user_id == user_id)
+    if keep_token:
+        q = q.filter(AuthSession.token_hash != _token_hash(keep_token))
+    q.delete()
 
 
 def cookie_secure() -> bool:

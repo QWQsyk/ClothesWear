@@ -11,7 +11,7 @@ from .database import Base, SessionLocal, engine, get_db
 from .auth import require_admin, require_user, system_scope
 from .models import User
 from .services.image_access import can_view, resolve
-from .routers import auth, calendar, keys, rating, settings, stylist, tryon, wardrobe
+from .routers import admin, auth, calendar, keys, rating, settings, stylist, tryon, wardrobe
 from .migrations import ensure_columns
 from .services.secret_box import encrypt_existing
 from .seed_demo import ensure_default_records
@@ -79,7 +79,8 @@ app.include_router(calendar.router, dependencies=_user)
 app.include_router(settings.router, dependencies=_user)
 app.include_router(tryon.router, dependencies=_user)
 app.include_router(keys.router, dependencies=_user)
-app.include_router(rating.router, dependencies=[Depends(require_admin)])  # owner's evaluation tool
+app.include_router(rating.router, dependencies=[Depends(require_admin)])
+app.include_router(admin.router, dependencies=[Depends(require_admin)])  # owner's evaluation tool
 
 
 @app.get("/api/health")

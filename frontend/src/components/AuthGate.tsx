@@ -7,6 +7,7 @@ export interface AuthUser {
   id: number;
   username: string;
   is_admin: boolean;
+  must_change_password?: boolean;
 }
 
 export interface Quota {
@@ -89,6 +90,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
   if (state === "anon" || !user) return <AuthScreen onDone={refresh} />;
+  if (user.must_change_password) return <ForcedPasswordChange user={user} onDone={refresh} onLogout={logout} />;
   // key: remount the app per account so no state leaks between users on the same browser
   return (
     <Ctx.Provider value={{ user, quota, refresh, logout }}>
@@ -234,6 +236,73 @@ function AuthScreen({ onDone }: { onDone: () => Promise<void> }) {
           </button>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** After an admin reset: the temporary password has to be replaced before using the app. */
+function ForcedPasswordChange({ user, onDone, onLogout }: { user: AuthUser; onDone: () => Promise<void>; onLogout: () => Promise<void> }) {
+  const [form, setForm] = useState({ old: "", next: "", again: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (form.next.length < 8) return setError("新密码至少 8 位");
+    if (form.next !== form.again) return setError("两次输入的新密码不一致");
+    setBusy(true);
+    try {
+      const resp = await fetch("/api/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ old_password: form.old, new_password: form.next }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.detail || `修改失败（${resp.status}）`);
+      await onDone();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const input = "w-full px-3.5 py-2.5 rounded-xl bg-linen border border-sand text-sm text-charcoal";
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4">
+      <form onSubmit={submit} className="w-full max-w-sm bg-white rounded-3xl border border-sand p-6 space-y-3.5 shadow-sm">
+        <div>
+          <h2 className="font-serif text-lg text-charcoal">设置新密码</h2>
+          <p className="text-xs text-warmgray mt-1">
+            {user.username}，管理员为你重置了密码。请输入收到的临时密码，再设一个只有你知道的新密码。
+          </p>
+        </div>
+        <input type="text" autoComplete="username" value={user.username} readOnly hidden />
+        <div>
+          <label className="block text-xs text-warmgray mb-1">临时密码</label>
+          <input type="password" autoComplete="current-password" className={input} value={form.old}
+            onChange={(e) => setForm({ ...form, old: e.target.value })} required />
+        </div>
+        <div>
+          <label className="block text-xs text-warmgray mb-1">新密码（至少 8 位）</label>
+          <input type="password" autoComplete="new-password" className={input} value={form.next}
+            onChange={(e) => setForm({ ...form, next: e.target.value })} required />
+        </div>
+        <div>
+          <label className="block text-xs text-warmgray mb-1">再输一次新密码</label>
+          <input type="password" autoComplete="new-password" className={input} value={form.again}
+            onChange={(e) => setForm({ ...form, again: e.target.value })} required />
+        </div>
+        {error && <p className="text-xs text-terracotta">{error}</p>}
+        <button type="submit" disabled={busy}
+          className="w-full py-2.5 rounded-full bg-charcoal text-linen text-sm hover:bg-mocha disabled:opacity-60">
+          {busy ? "请稍候…" : "保存并进入"}
+        </button>
+        <button type="button" onClick={onLogout} className="w-full text-xs text-warmgray hover:text-charcoal">
+          退出登录
+        </button>
+      </form>
     </div>
   );
 }

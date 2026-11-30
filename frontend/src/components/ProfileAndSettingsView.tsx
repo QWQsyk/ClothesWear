@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/components/AuthGate";
 import AccountSecurityCard from "@/components/AccountSecurityCard";
+import UserManagementCard from "@/components/UserManagementCard";
 import React, { useState, useEffect, useRef } from "react";
 import {
   User,
@@ -959,6 +960,8 @@ export default function ProfileAndSettingsView({
         />
 
         <AccountSecurityCard />
+
+        <UserManagementCard />
       </div>
     </div>
   );

@@ -32,6 +32,10 @@ chmod +x start.sh
 - **后端**：`./.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000`
 - **前端**：`cd frontend && npm run dev`（访问 `http://localhost:3000`）
 
+## 部署到服务器
+
+见 [DEPLOY.md](DEPLOY.md)：Docker Compose + Caddy 自动 HTTPS。
+
 ## 多用户与账号
 
 - 第一个注册的账号是管理员，账号功能上线前的衣橱、搭配、日历和 AI 设置都归它所有。
@@ -40,6 +44,7 @@ chmod +x start.sh
 - 普通用户只能连接白名单里的 AI 服务（不能填内网地址或本地 Ollama）。
 - 图片需要登录才能打开，而且只有图片的主人能看（`backend/services/image_access.py`）：上传/生成时登记归属，旧图片按「自己的哪条数据引用了它」判断；管理员也看不到别人的照片。
 - 登录失败按用户名和 IP 限次，注册按 IP 限次（`backend/services/ratelimit.py`，内存计数）；改密码后其他设备的登录会失效。
+- 管理员在设置页「用户管理」里可以查看所有账号和今日用量、重置密码（发临时密码，登录后强制改）、停用账号；管理员自己忘了密码用 `python -m backend.reset_password 用户名`。
 - 数据库里的 API Key 加密保存（`backend/services/secret_box.py`），旧的明文 Key 启动时自动加密。
 - 上传会检查大小和是否真的是图片；普通用户有图片空间和衣橱件数上限（`backend/services/uploads.py`）。
 

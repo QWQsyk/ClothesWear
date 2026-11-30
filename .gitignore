@@ -17,3 +17,6 @@ data/
 
 # Local review artifacts (contain personal photos)
 /segmentation_before_after.jpg
+
+# Server secrets
+.env
