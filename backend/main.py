@@ -65,7 +65,9 @@ def serve_image(rel: str, request: Request, thumb: bool = False, w: int = 0,
     """Photos are private: only the account that owns (or references) a file can load it.
     ``?thumb=1`` (500px) or ``?w=<width>`` returns a small WebP version, same access rule as the original."""
     path = resolve(rel)
-    if path is None or not can_view(db, "/images/" + rel.lstrip("/"), user.id):
+    allowed = path is not None and can_view(db, "/images/" + rel.lstrip("/"), user.id)
+    db.close()  # give the connection back now: thumbnailing and sending the file can take a while
+    if not allowed:
         raise HTTPException(status_code=404, detail="Not found")
     if thumb or w > 0:
         try:

@@ -350,3 +350,53 @@ def test_thumbnail_widths(real_auth, image_dir):
              for w in (200, 300, 800, 5000)}
     assert sizes == {200: 200, 300: 320, 800: 800, 5000: 1200}  # snapped to the allowed set, capped
     assert len(list((image_dir / "_thumbs").rglob("*.webp"))) == 4
+
+
+
+def test_many_images_at_once_do_not_starve_the_api(tmp_path, image_dir, monkeypatch):
+    """A phone loading a whole wardrobe used to hold one DB connection per image until the
+    file was sent, exhausting the pool so the outfit API timed out."""
+    import io
+    from concurrent.futures import ThreadPoolExecutor
+    from PIL import Image
+    import backend.services.image_access as ia
+    from backend import database
+
+    # file-backed DB with the production pool settings (the in-memory fixture has one shared connection)
+    engine = create_engine(f"sqlite:///{tmp_path / 'w.db'}", connect_args={"check_same_thread": False, "timeout": 15},
+                           pool_size=10, max_overflow=20, pool_timeout=10)
+    from sqlalchemy import event
+    event.listen(engine, "connect", database._sqlite_pragmas)
+    Base.metadata.create_all(engine)
+    S = sessionmaker(bind=engine)
+
+    def override():
+        db = S()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override
+    app.dependency_overrides.pop(require_user, None)
+    monkeypatch.setattr(ia, "SessionLocal", S)
+    try:
+        owner, _ = _client("owner")
+        db = S()
+        with system_scope():
+            oid = db.query(User).filter(User.username == "owner").one().id
+            for i in range(40):
+                buf = io.BytesIO()
+                Image.new("RGB", (900, 1200), (i * 5, 80, 120)).save(buf, "PNG")
+                (image_dir / "cutouts" / f"g{i}.png").write_bytes(buf.getvalue())
+                db.add(_g(f"衣服{i}", cutout_image_path=f"/images/cutouts/g{i}.png", user_id=oid))
+            db.commit()
+        db.close()
+        with ThreadPoolExecutor(max_workers=40) as ex:
+            imgs = [ex.submit(owner.get, f"/images/cutouts/g{i}.png?w=500") for i in range(40)]
+            api = ex.submit(owner.get, "/api/wardrobe")
+            assert all(f.result(timeout=60).status_code == 200 for f in imgs)
+            r = api.result(timeout=60)
+            assert r.status_code == 200 and len(r.json()) == 40
+    finally:
+        app.dependency_overrides.pop(get_db, None)

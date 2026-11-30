@@ -12,6 +12,7 @@ Everything else is a 404, including for admins: other people's photos stay their
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -76,9 +77,35 @@ def _referenced_by_own_rows(db: Session, url: str) -> bool:
     return False
 
 
+# (user_id, url) -> time it was allowed. A page shows dozens of images; this skips the DB for repeats.
+_ALLOWED: "dict[tuple, float]" = {}
+_ALLOWED_TTL = 600.0
+_ALLOWED_MAX = 20000
+
+
+def _cached_allow(user_id: int, url: str) -> bool:
+    t = _ALLOWED.get((user_id, url))
+    return t is not None and time.monotonic() - t < _ALLOWED_TTL
+
+
+def _remember_allow(user_id: int, url: str) -> None:
+    if len(_ALLOWED) >= _ALLOWED_MAX:
+        _ALLOWED.clear()
+    _ALLOWED[(user_id, url)] = time.monotonic()
+
+
 def can_view(db: Session, url: str, user_id: Optional[int]) -> bool:
     if user_id is None:  # system scope (tests/scripts): anything a row points at
         return _referenced_by_own_rows(db, url)
+    if _cached_allow(user_id, url):
+        return True
+    if _can_view_db(db, url, user_id):
+        _remember_allow(user_id, url)
+        return True
+    return False
+
+
+def _can_view_db(db: Session, url: str, user_id: int) -> bool:
     if db.query(ImageAsset.path).filter(ImageAsset.path == url, ImageAsset.user_id == user_id).first():
         return True
     if _referenced_by_own_rows(db, url):
@@ -128,6 +155,6 @@ def thumbnail(src: Path, width: int = THUMB_WIDTH) -> Path:
         im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
         im.thumbnail((width, width * 2), Image.Resampling.LANCZOS)  # never upscales
         tmp = out.with_suffix(".tmp.webp")
-        im.save(tmp, "WEBP", quality=82, method=6)
+        im.save(tmp, "WEBP", quality=82, method=4)  # method 6 is ~5x slower for ~2% smaller files
     tmp.replace(out)  # atomic: a parallel request never sees a half-written file
     return out
