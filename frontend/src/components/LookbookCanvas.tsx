@@ -64,43 +64,50 @@ export default function LookbookCanvas({
     setSelectedId(null);
   }, [outfit.id, outfit.canvas_layout]);
 
-  const handleMouseDown = (
-    e: React.MouseEvent,
-    item: CanvasItem
-  ) => {
-    e.stopPropagation();
-    setSelectedId(item.garment_id);
-    setDraggingId(item.garment_id);
+  const toCanvasCoords = (clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const scaleX = 600 / rect.width;
-    const scaleY = 720 / rect.height;
-    const mouseX = (e.clientX - rect.left) * scaleX;
-    const mouseY = (e.clientY - rect.top) * scaleY;
-    setDragOffset({ dx: mouseX - item.x, dy: mouseY - item.y });
+    if (!rect) return null;
+    return {
+      x: ((clientX - rect.left) * 600) / rect.width,
+      y: ((clientY - rect.top) * 720) / rect.height,
+    };
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (draggingId === null) return;
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const scaleX = 600 / rect.width;
-    const scaleY = 720 / rect.height;
-    const mouseX = (e.clientX - rect.left) * scaleX;
-    const mouseY = (e.clientY - rect.top) * scaleY;
+  // Pointer Events cover mouse, touch and pen with one code path. Capturing the
+  // pointer keeps the drag going even when the finger outruns the item.
+  const handlePointerDown = (e: React.PointerEvent, item: CanvasItem) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.stopPropagation();
+    setSelectedId(item.garment_id);
+    const pt = toCanvasCoords(e.clientX, e.clientY);
+    if (!pt) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDraggingId(item.garment_id);
+    setDragOffset({ dx: pt.x - item.x, dy: pt.y - item.y });
+  };
 
-    const newX = Math.max(-20, Math.min(460, Math.round(mouseX - dragOffset.dx)));
-    const newY = Math.max(-10, Math.min(580, Math.round(mouseY - dragOffset.dy)));
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (draggingId === null) return;
+    const pt = toCanvasCoords(e.clientX, e.clientY);
+    if (!pt) return;
+
+    const newX = Math.max(-20, Math.min(460, Math.round(pt.x - dragOffset.dx)));
+    const newY = Math.max(-10, Math.min(580, Math.round(pt.y - dragOffset.dy)));
 
     setItems((prev) =>
       prev.map((it) =>
-        it.garment_id === draggingId ? { ...it, x: newX, y: newY } : it
+        it.garment_id === draggingId && (it.x !== newX || it.y !== newY)
+          ? { ...it, x: newX, y: newY }
+          : it
       )
     );
     setDirty(true);
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     setDraggingId(null);
   };
 
@@ -142,7 +149,7 @@ export default function LookbookCanvas({
   return (
     <div className="flex flex-col">
       {/* Mode Switcher Bar */}
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="inline-flex rounded-full bg-stone p-1 border border-sand">
           <button
             onClick={() => setViewMode("collage")}
@@ -153,7 +160,8 @@ export default function LookbookCanvas({
             }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            Lookbook 杂志拼贴画布
+            <span className="sm:hidden">拼贴画布</span>
+            <span className="hidden sm:inline">Lookbook 杂志拼贴画布</span>
           </button>
           <button
             onClick={() => setViewMode("tryon")}
@@ -164,7 +172,8 @@ export default function LookbookCanvas({
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            {tryOnReady ? "AI 模特试穿" : "同框比例画报"}
+            <span className="sm:hidden">{tryOnReady ? "模特试穿" : "同框画报"}</span>
+            <span className="hidden sm:inline">{tryOnReady ? "AI 模特试穿" : "同框比例画报"}</span>
           </button>
         </div>
 
@@ -175,7 +184,7 @@ export default function LookbookCanvas({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-terracotta text-white text-xs font-medium hover:opacity-95 transition"
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? "保存中..." : "保存画布排版"}
+            {saving ? "保存中..." : <><span className="sm:hidden">保存排版</span><span className="hidden sm:inline">保存画布排版</span></>}
           </button>
         )}
       </div>
@@ -183,9 +192,6 @@ export default function LookbookCanvas({
       {viewMode === "collage" ? (
         <div
           ref={containerRef}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
           onClick={() => setSelectedId(null)}
           className="relative w-full aspect-[5/6] bg-[#F7F4EE] border border-sand rounded-2xl overflow-hidden select-none shadow-inner"
         >
@@ -219,7 +225,10 @@ export default function LookbookCanvas({
             return (
               <div
                 key={item.garment_id}
-                onMouseDown={(e) => handleMouseDown(e, item)}
+                onPointerDown={(e) => handlePointerDown(e, item)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
                 onClick={(e) => {
                   e.stopPropagation();
                   setSelectedId(item.garment_id);
@@ -230,11 +239,14 @@ export default function LookbookCanvas({
                   width: `${widthPct}%`,
                   zIndex: item.z_index || 2,
                   transform: `rotate(${item.rotation || 0}deg)`,
+                  // Lets a finger drag the item instead of scrolling the page;
+                  // the empty canvas around items still scrolls normally.
+                  touchAction: "none",
                 }}
                 className={`absolute cursor-grab active:cursor-grabbing transition-shadow group ${
                   isSelected
                     ? "ring-2 ring-terracotta/80 rounded-xl bg-white/25"
-                    : "hover:ring-1 hover:ring-mocha/30 rounded-xl"
+                    : "[@media(hover:hover)]:hover:ring-1 [@media(hover:hover)]:hover:ring-mocha/30 rounded-xl"
                 }`}
               >
                 <img
@@ -243,7 +255,7 @@ export default function LookbookCanvas({
                   draggable={false}
                   className="w-full h-auto object-contain drop-shadow-[0_10px_18px_rgba(28,27,25,0.12)] pointer-events-none"
                 />
-                <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-charcoal/85 text-linen text-[10px]">
+                <div className={`${isSelected ? "opacity-100" : "opacity-0"} [@media(hover:hover)]:group-hover:opacity-100 transition-opacity pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-charcoal/85 text-linen text-[10px]`}>
                   {item.name}
                 </div>
               </div>
@@ -251,23 +263,25 @@ export default function LookbookCanvas({
           })}
 
           {/* Bottom Color Harmony Swatches & Hint */}
-          <div className="absolute bottom-5 left-7 right-7 flex items-center justify-between pointer-events-none z-10">
-            <div className="flex items-center gap-2">
+          <div className="absolute bottom-4 left-4 right-4 sm:bottom-5 sm:left-7 sm:right-7 flex items-end justify-between gap-2 pointer-events-none z-10">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
               {(outfit.color_palette || []).map((sw, i) => (
                 <div
                   key={i}
-                  className="flex items-center gap-1 bg-white/85 backdrop-blur-sm px-2 py-1 rounded-full border border-sand shadow-sm"
+                  title={sw.name}
+                  className="flex shrink-0 items-center gap-1 bg-white/85 backdrop-blur-sm p-1 sm:px-2 sm:py-1 rounded-full border border-sand shadow-sm"
                 >
                   <span
                     className="w-3 h-3 rounded-full border border-black/10"
                     style={{ backgroundColor: sw.hex }}
                   />
-                  <span className="text-[10px] text-charcoal">{sw.name}</span>
+                  <span className="hidden sm:inline text-[10px] text-charcoal whitespace-nowrap">{sw.name}</span>
                 </div>
               ))}
             </div>
-            <span className="text-[10px] text-warmgray bg-white/70 px-2.5 py-1 rounded-full">
-              可拖拽单品自由微调排版
+            <span className="shrink-0 whitespace-nowrap text-[10px] text-warmgray bg-white/70 px-2.5 py-1 rounded-full">
+              <span className="sm:hidden">拖动单品调整</span>
+              <span className="hidden sm:inline">可拖拽单品自由微调排版</span>
             </span>
           </div>
 
@@ -275,42 +289,42 @@ export default function LookbookCanvas({
           {selectedId !== null && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 bg-charcoal text-linen px-3 py-1.5 rounded-full shadow-lg text-xs"
+              className="absolute top-auto bottom-14 sm:bottom-auto sm:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 sm:gap-1 bg-charcoal text-linen px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-full shadow-lg text-xs"
             >
               <button
                 onClick={() => adjustSelectedItem(0.08, 0, false)}
-                className="p-1 hover:text-terracotta transition"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 flex items-center justify-center rounded-full active:bg-white/15 hover:text-terracotta transition"
                 title="放大"
               >
-                <ZoomIn className="w-3.5 h-3.5" />
+                <ZoomIn className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
               <button
                 onClick={() => adjustSelectedItem(-0.08, 0, false)}
-                className="p-1 hover:text-terracotta transition"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 flex items-center justify-center rounded-full active:bg-white/15 hover:text-terracotta transition"
                 title="缩小"
               >
-                <ZoomOut className="w-3.5 h-3.5" />
+                <ZoomOut className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
               <button
                 onClick={() => adjustSelectedItem(0, -4, false)}
-                className="p-1 hover:text-terracotta transition"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 flex items-center justify-center rounded-full active:bg-white/15 hover:text-terracotta transition"
                 title="左旋"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
               <button
                 onClick={() => adjustSelectedItem(0, 4, false)}
-                className="p-1 hover:text-terracotta transition"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 flex items-center justify-center rounded-full active:bg-white/15 hover:text-terracotta transition"
                 title="右旋"
               >
-                <RotateCw className="w-3.5 h-3.5" />
+                <RotateCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
               <button
                 onClick={() => adjustSelectedItem(0, 0, true)}
-                className="p-1 hover:text-terracotta transition"
+                className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1 flex items-center justify-center rounded-full active:bg-white/15 hover:text-terracotta transition"
                 title="置于顶层"
               >
-                <Layers className="w-3.5 h-3.5" />
+                <Layers className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}

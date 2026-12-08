@@ -756,7 +756,7 @@ export default function TomorrowStylistView({
       {outfits.length > 0 && activeOutfit && (
         <div className="space-y-5">
           {/* Look Selector Tabs */}
-          <div className="flex items-center gap-3 overflow-x-auto pb-1">
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-3 overflow-x-auto pb-1 snap-x snap-mandatory sm:snap-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {outfits.slice(0, 6).map((o, idx) => (
               <button
                 key={o.id}
@@ -765,7 +765,7 @@ export default function TomorrowStylistView({
                   setActiveIdx(idx);
                   setCompareOpen(false);
                 }}
-                className={`shrink-0 px-5 py-3 rounded-2xl border text-left transition ${
+                className={`shrink-0 snap-start max-w-[78vw] sm:max-w-none px-5 py-3 rounded-2xl border text-left transition ${
                   activeIdx === idx
                     ? "bg-charcoal text-linen border-charcoal shadow-md"
                     : "bg-white text-charcoal border-sand hover:border-mocha/50"
@@ -1083,14 +1083,14 @@ export default function TomorrowStylistView({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleRefineOutfit();
                       }}
-                      placeholder="告诉造型师你的微调想法，如：把皮鞋换成运动鞋、或者换件浅色上衣..."
-                      className="flex-1 px-4 py-2.5 rounded-full bg-linen border border-sand text-xs text-charcoal focus:outline-none focus:border-mocha"
+                      placeholder="说说想怎么改，如：皮鞋换成运动鞋"
+                      className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-linen border border-sand text-base sm:text-xs text-charcoal focus:outline-none focus:border-mocha"
                     />
                     <button
                       type="button"
                       disabled={refining || !refineInput.trim()}
                       onClick={() => handleRefineOutfit()}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-charcoal text-linen text-xs font-medium hover:bg-mocha disabled:opacity-50 transition"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-full bg-charcoal text-linen text-xs font-medium hover:bg-mocha disabled:opacity-50 transition"
                     >
                       <Send className="w-3.5 h-3.5" />
                       {refining ? "调整中..." : "微调方案"}
