@@ -82,7 +82,9 @@ def drop_unrated() -> None:
         save(data)
 
 
-def rate(look_id: str, rating: Optional[int]) -> Dict[str, Any]:
+def rate(look_id: str, rating: Optional[int], reason: str = "",
+         reason_garment_ids: Optional[List[int]] = None) -> Dict[str, Any]:
+    """reason / reason_garment_ids: why a -1 look was rejected (see preferences.DISLIKE_REASONS)."""
     with _lock:
         data = load()
         if look_id not in data["looks"]:
@@ -90,20 +92,29 @@ def rate(look_id: str, rating: Optional[int]) -> Dict[str, Any]:
         if rating is None:
             data["ratings"].pop(look_id, None)
         else:
-            data["ratings"][look_id] = {"rating": int(rating), "at": datetime.utcnow().isoformat()}
+            rec: Dict[str, Any] = {"rating": int(rating), "at": datetime.utcnow().isoformat()}
+            if int(rating) == -1 and reason:
+                rec["reason"] = reason
+                if reason == "item":
+                    ids = set(data["looks"][look_id]["garment_ids"])
+                    rec["reason_garment_ids"] = [int(g) for g in reason_garment_ids or [] if int(g) in ids]
+            data["ratings"][look_id] = rec
         save(data)
     return summary(data)
 
 
 def rated(data: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     data = data or load()
-    return [{**data["looks"][k], "rating": v["rating"]} for k, v in data["ratings"].items() if k in data["looks"]]
+    return [{**data["looks"][k], "rating": v["rating"], "reason": v.get("reason", ""),
+             "reason_garment_ids": v.get("reason_garment_ids", [])}
+            for k, v in data["ratings"].items() if k in data["looks"]]
 
 
 def summary(data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     data = data or load()
     r = [v["rating"] for v in data["ratings"].values()]
     return {"total": len(data["looks"]), "rated": len(r), "like": r.count(1), "so_so": r.count(0), "no": r.count(-1),
+            "no_with_reason": sum(1 for v in data["ratings"].values() if v["rating"] == -1 and v.get("reason")),
             "unrated": [k for k in data["looks"] if k not in data["ratings"]]}
 
 

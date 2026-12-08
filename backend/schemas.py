@@ -120,6 +120,9 @@ class StylistRequest(BaseModel):
 
 class OutfitFeedbackRequest(BaseModel):
     signal: str  # "like" | "dislike" | "clear"
+    # optional, dislike only: too_cold | too_hot | colors | item | occasion
+    reason: Optional[str] = None
+    garment_ids: Optional[List[int]] = None  # the disliked piece(s) when reason == "item"
 
 
 class OutfitRefineRequest(BaseModel):
@@ -133,6 +136,15 @@ class CanvasLayoutUpdateRequest(BaseModel):
 class CalendarAssignRequest(BaseModel):
     wear_date: str
     outfit_id: int
+    occasion: Optional[str] = "日常通勤"
+    weather_summary: Optional[str] = ""
+    note: Optional[str] = ""
+
+
+class CalendarManualLogRequest(BaseModel):
+    """Log what was actually worn on a day by picking garments directly."""
+    wear_date: str
+    garment_ids: List[int]
     occasion: Optional[str] = "日常通勤"
     weather_summary: Optional[str] = ""
     note: Optional[str] = ""

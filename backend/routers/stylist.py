@@ -17,7 +17,7 @@ from ..services.ai_engine import (
     generate_tryon_visual,
     refine_outfit_conversational,
 )
-from ..services.preferences import clear_feedback, compute_preferences, outfit_feedback_state, record_feedback
+from ..services.preferences import DISLIKE_REASONS, clear_feedback, compute_preferences, outfit_feedback_state, record_feedback
 from ..services.platform import effective_ai_settings
 from ..services.weather import add_feels_like, get_weather_for_date
 
@@ -103,6 +103,7 @@ def list_outfits(db: Session = Depends(get_db)) -> List[Dict[str, Any]]:
     outfits = (
         db.query(Outfit)
         .filter((Outfit.is_saved == True) | (Outfit.created_at >= since))  # noqa: E712
+        .filter((Outfit.source != "manual") | (Outfit.is_saved == True))  # noqa: E712  hand-logged days live in the calendar
         .order_by(Outfit.id.desc())
         .limit(24)
         .all()
@@ -320,15 +321,29 @@ def outfit_feedback(
         raise HTTPException(status_code=404, detail="未找到该穿搭方案")
     if req.signal not in ("like", "dislike", "clear"):
         raise HTTPException(status_code=400, detail="signal 只能是 like / dislike / clear")
+    reason = req.reason or ""
+    if req.signal == "dislike" and reason and reason not in DISLIKE_REASONS:
+        raise HTTPException(status_code=400, detail="未知的点踩原因")
+    detail: Dict[str, Any] = {}
+    if req.signal == "dislike" and reason == "item":
+        picked = [g for g in (req.garment_ids or []) if g in (outfit.garment_ids or [])]
+        if not picked:
+            raise HTTPException(status_code=400, detail="请选出不喜欢的那一件")
+        detail["garment_ids"] = picked
+    if req.signal == "dislike" and reason == "occasion":
+        detail["occasion"] = outfit.occasion or ""
     clear_feedback(db, outfit.id, ["like", "dislike"])
     if req.signal in ("like", "dislike"):
-        record_feedback(db, req.signal, outfit.garment_ids or [], outfit.id)
+        record_feedback(db, req.signal, outfit.garment_ids or [], outfit.id,
+                        reason=reason if req.signal == "dislike" else "", detail=detail)
     in_calendar = outfit.id in _protected_outfit_ids(db)
     outfit.is_saved = req.signal == "like" or in_calendar
     db.commit()
     db.refresh(outfit)
     garment_map = {g.id: g for g in db.query(Garment).all()}
-    return _hydrate_outfit(outfit, garment_map, outfit_feedback_state(db, outfit.id))
+    data = _hydrate_outfit(outfit, garment_map, outfit_feedback_state(db, outfit.id))
+    data["user_feedback_reason"] = reason if req.signal == "dislike" else ""
+    return data
 
 
 @router.get("/preferences")

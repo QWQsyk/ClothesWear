@@ -526,7 +526,7 @@ async def generate_stylist_outfits(
     t_max = weather.get("temp_max", 21)
     # a wide day/night spread only calls for a coat when the morning is actually cool;
     # judged on the felt range (wind chill + the user's 怕冷/怕热 offset)
-    need_outerwear = _needs_outerwear(weather, profile)
+    need_outerwear = _needs_outerwear(weather, profile, preferences)
 
     user_gender = resolve_profile_gender(profile)
     gender_filtered = filter_garments_by_gender(garments, user_gender, must_include_ids)
@@ -565,10 +565,10 @@ async def generate_stylist_outfits(
     # the hard constraints or describe garments that aren't in the look.
     parsed_looks: List[Dict[str, Any]] = []
     if len(candidates) >= 1:
-        targets = _weather_targets(weather, profile)
+        targets = _weather_targets(weather, profile, preferences)
         item_scores = {
             g.id: _item_pref_score(g, profile, occasion, mood, must_include_ids, wake_up_idle, recent_worn_ids)
-            + _learned_item_bonus(preferences, g.id)
+            + _learned_item_bonus(preferences, g.id, occasion)
             for g in garments
         }
 
@@ -754,34 +754,42 @@ def _temp_targets(t_min: float, t_max: float, wind_kmh: float = 0.0, bias: float
     }
 
 
-def _thermal_bias(profile: Optional[UserProfile]) -> float:
+def _thermal_bias(profile: Optional[UserProfile], preferences: Optional[Dict[str, Any]] = None) -> float:
+    """Total personal offset in °C (negative = dress warmer): the 怕冷/怕热 setting
+    from the profile plus the calibration learned from "too cold / too hot" dislikes
+    (preferences["temp_offset"], positive = felt colder, so it is subtracted)."""
     try:
-        return max(-5.0, min(5.0, float(getattr(profile, "thermal_bias", 0) or 0)))
+        manual = max(-5.0, min(5.0, float(getattr(profile, "thermal_bias", 0) or 0)))
     except (TypeError, ValueError):
-        return 0.0
+        manual = 0.0
+    learned = float((preferences or {}).get("temp_offset", 0.0) or 0.0)
+    return manual - learned
 
 
-def _weather_targets(weather: Dict[str, Any], profile: Optional[UserProfile]) -> Dict[str, float]:
+def _weather_targets(weather: Dict[str, Any], profile: Optional[UserProfile],
+                     preferences: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
     return _temp_targets(
         float(weather.get("temp_min", 13)),
         float(weather.get("temp_max", 21)),
         float(weather.get("wind_kmh") or 0),
-        _thermal_bias(profile),
+        _thermal_bias(profile, preferences),
     )
 
 
-def _needs_outerwear(weather: Dict[str, Any], profile: Optional[UserProfile]) -> bool:
+def _needs_outerwear(weather: Dict[str, Any], profile: Optional[UserProfile],
+                     preferences: Optional[Dict[str, Any]] = None) -> bool:
     """Same rule as before, applied to the felt range instead of the forecast."""
-    wind, bias = float(weather.get("wind_kmh") or 0), _thermal_bias(profile)
+    wind, bias = float(weather.get("wind_kmh") or 0), _thermal_bias(profile, preferences)
     lo = feels_like(float(weather.get("temp_min", 13)), wind, bias)
     hi = feels_like(float(weather.get("temp_max", 21)), wind, bias)
     return (lo + hi) / 2 < 22 or (hi - lo >= 7 and lo < 20)
 
 
-def _feels_note(weather: Dict[str, Any], profile: Optional[UserProfile]) -> str:
+def _feels_note(weather: Dict[str, Any], profile: Optional[UserProfile],
+                preferences: Optional[Dict[str, Any]] = None) -> str:
     """'，体感约 4~12°C（风大、偏怕冷）' when the felt range differs from the forecast."""
     t_min, t_max = float(weather.get("temp_min", 13)), float(weather.get("temp_max", 21))
-    wind, bias = float(weather.get("wind_kmh") or 0), _thermal_bias(profile)
+    wind, bias = float(weather.get("wind_kmh") or 0), _thermal_bias(profile, preferences)
     lo, hi = round(feels_like(t_min, wind, bias)), round(feels_like(t_max, wind, bias))
     if abs(lo - t_min) < 1 and abs(hi - t_max) < 1:
         return ""
@@ -1210,7 +1218,7 @@ async def _llm_pick_and_write(
     )
     user_prompt = f"""【用户】{profile.gender_style}，{profile.height_cm}cm/{profile.weight_kg}kg，{profile.body_shape}（{profile.body_notes}），肤色：{profile.skin_tone}
 偏好风格：{'、'.join(profile.preferred_styles or [])}；避雷：{profile.avoid_elements}
-【明天】{weather.get('city', '')} {weather.get('weather_desc', '')} {t_min}~{t_max}°C{_feels_note(weather, profile)}，降水 {weather.get('rain_prob', 0)}%
+【明天】{weather.get('city', '')} {weather.get('weather_desc', '')} {t_min}~{t_max}°C{_feels_note(weather, profile, preferences)}，降水 {weather.get('rain_prob', 0)}%
 场合：{occasion}；心情/要求：{mood or '无特别要求'}{taste}
 
 【候选搭配】
@@ -1332,9 +1340,11 @@ async def _llm_pick_and_write(
     return looks
 
 
-def _learned_item_bonus(preferences: Optional[Dict[str, Any]], garment_id: int) -> float:
+def _learned_item_bonus(preferences: Optional[Dict[str, Any]], garment_id: int, occasion: str = "") -> float:
     prefs = preferences or {}
     bonus = 2.5 * (prefs.get("item") or {}).get(garment_id, 0.0)
+    # "not right for this occasion" only counts against the piece for that occasion
+    bonus += 2.5 * (prefs.get("occasion_item") or {}).get((occasion, garment_id), 0.0)
     # FashionCLIP: closeness to the preferred styles and to liked items (0 when unavailable)
     bonus += ((prefs.get("style") or {}).get("item") or {}).get(garment_id, 0.0)
     # one cap over all learned signals together: stacked "liked" bonuses made a few
@@ -1382,11 +1392,11 @@ def _rule_based_aesthetic_looks(
     """
     t_min = float(weather.get("temp_min", 13))
     t_max = float(weather.get("temp_max", 21))
-    targets = _weather_targets(weather, profile)
+    targets = _weather_targets(weather, profile, preferences)
 
     item_scores = {
         g.id: _item_pref_score(g, profile, occasion, mood, must_include_ids, wake_up_idle, recent_worn_ids)
-        + _learned_item_bonus(preferences, g.id)
+        + _learned_item_bonus(preferences, g.id, occasion)
         for g in garments
     }
 

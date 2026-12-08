@@ -139,6 +139,64 @@ def test_preferences_weight_and_pairs(env):
     assert "白T" in prefs["liked_names"]
 
 
+def test_dislike_reasons_route_to_the_right_scores(env):
+    _, S, _ = env
+    db = S()
+    record_feedback(db, "dislike", [1, 3, 5], reason="item", detail={"garment_ids": [3]})
+    record_feedback(db, "dislike", [2, 4, 6], reason="colors")
+    record_feedback(db, "dislike", [1, 4, 6], reason="occasion", detail={"occasion": "重要会议"})
+    db.commit()
+    prefs = compute_preferences(db, include_ratings=False)
+    plain = compute_preferences(db, include_ratings=False, use_reasons=False)
+    db.close()
+    # one piece: only that piece is blamed, no pairs
+    assert prefs["item"].get(3, 0) < 0 and 1 not in prefs["item"] and 5 not in prefs["item"]
+    assert (1, 3) not in prefs["pair"]
+    # colours: the pairs, not the pieces
+    assert prefs["pair"][(2, 4)] < 0 and 2 not in prefs["item"]
+    # occasion: only for that occasion
+    assert prefs["occasion_item"][("重要会议", 6)] < 0 and 6 not in prefs["item"]
+    # without reasons every dislike blames everything, as before
+    assert plain["item"][1] < 0 and plain["pair"][(1, 3)] < 0 and not plain["occasion_item"]
+
+
+def test_too_cold_calibrates_temperature_not_clothes(env):
+    _, S, _ = env
+    db = S()
+    for _ in range(2):
+        record_feedback(db, "dislike", [2, 3, 5], reason="too_cold")
+    db.commit()
+    prefs = compute_preferences(db, include_ratings=False)
+    record_feedback(db, "dislike", [2, 3, 5], reason="too_hot")
+    db.commit()
+    after_hot = compute_preferences(db, include_ratings=False)
+    db.close()
+    assert prefs["temp_offset"] > 1.5 and not prefs["item"] and not prefs["pair"]
+    assert 0 < after_hot["temp_offset"] < prefs["temp_offset"]
+    from backend.models import UserProfile
+    from backend.services.ai_engine import _weather_targets
+    w = {"temp_min": 14, "temp_max": 22}
+    assert _weather_targets(w, UserProfile(), prefs)["outer"] < 14
+    # learned offset stacks with the manual 怕冷/怕热 setting
+    assert (_weather_targets(w, UserProfile(thermal_bias=-1), prefs)["outer"]
+            == _weather_targets(w, UserProfile(), prefs)["outer"] - 1)
+
+
+def test_dislike_reason_api(env):
+    c, S, _ = env
+    o = c.post("/api/stylist/generate", json={"mode": "fast"}).json()["outfits"][0]
+    url = f"/api/stylist/outfits/{o['id']}/feedback"
+    assert c.post(url, json={"signal": "dislike", "reason": "bogus"}).status_code == 400
+    assert c.post(url, json={"signal": "dislike", "reason": "item", "garment_ids": [999]}).status_code == 400
+    r = c.post(url, json={"signal": "dislike", "reason": "item", "garment_ids": [o["garment_ids"][0]]})
+    assert r.status_code == 200 and r.json()["user_feedback"] == "dislike"
+    r = c.post(url, json={"signal": "dislike", "reason": "occasion"})
+    db = S()
+    rows = db.query(OutfitFeedback).filter(OutfitFeedback.outfit_id == o["id"]).all()
+    db.close()
+    assert len(rows) == 1 and rows[0].reason == "occasion" and rows[0].detail["occasion"]
+
+
 def test_diagnosis_flags_gaps_and_duplicates():
     wardrobe = [G(i, f"灰卫衣{i}", "tops", "高级中灰", "#80828A", 8, 22, sub="卫衣", worn=0) for i in range(1, 9)]
     wardrobe += [G(20, "牛仔裤", "bottoms", "复古丹宁蓝", "#526A8E", 5, 25), G(30, "板鞋", "shoes", "云朵纯白", "#F2F4F8", 0, 30)]

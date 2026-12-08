@@ -5,7 +5,10 @@ Configurations compared (each adds to the previous one):
     rules   - colour / temperature / proportion rules + ID-level feedback (ratings excluded)
     style   - + FashionCLIP preferred-style match and look coherence
     taste   - + FashionCLIP taste vector learned from the *other* rated looks
-              (5-fold cross-validation, so a look never grades its own training data)
+              (5-fold cross-validation, so a look never grades its own training data);
+              every "no" counts as a whole-look dislike, as before dislike reasons existed
+    reasons - same as taste, but a "no" with a reason only teaches what the reason is about
+              (warmth calibration / colour pairs / the one piece / that occasion)
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ def generate_batch(db: Session, n_scenarios: int = 10) -> List[Dict[str, Any]]:
     # (that made the second batch repeat one outfit and the evaluation leak).
     prefs = compute_preferences(db, include_ratings=False)
     prefs["item"], prefs["pair"], prefs["accent_pref"] = {}, {}, 0.0
+    prefs["occasion_item"], prefs["temp_offset"] = {}, 0.0
     prefs["style"] = style_embed.style_signal(garments, profile.preferred_styles or [])
     seed = random.randrange(1 << 30)
     looks: List[Dict[str, Any]] = []
@@ -43,7 +47,7 @@ def generate_batch(db: Session, n_scenarios: int = 10) -> List[Dict[str, Any]]:
         weather = _weather(sc)
         res = eng._rule_based_aesthetic_looks(
             garments, profile, weather, sc["occasion"], "", [], False, [],
-            need_outerwear=eng._needs_outerwear(weather, profile), preferences=prefs,
+            need_outerwear=eng._needs_outerwear(weather, profile, prefs), preferences=prefs,
             seed=seed + k, max_looks=4, max_gap=25)
         for look in res:
             key = frozenset(look["garment_ids"])
@@ -81,11 +85,11 @@ def _score(look: Dict[str, Any], garments: List[Garment], gmap: Dict[int, Garmen
         weather["wind_kmh"] = 0
     if bias is not None:
         profile = _ProfileView(profile, bias)
-    targets = eng._weather_targets(weather, profile)
+    targets = eng._weather_targets(weather, profile, prefs)
     combo = [gmap[i] for i in look["garment_ids"] if i in gmap]
     item_scores = {g.id: eng._item_pref_score(g, profile, sc["occasion"], "", [], False, [])
-                   + eng._learned_item_bonus(prefs, g.id) for g in combo}
-    s, _ = eng._score_combo(combo, item_scores, targets, eng._needs_outerwear(weather, profile),
+                   + eng._learned_item_bonus(prefs, g.id, sc["occasion"]) for g in combo}
+    s, _ = eng._score_combo(combo, item_scores, targets, eng._needs_outerwear(weather, profile, prefs),
                             profile, weather, sc["occasion"])
     return s + eng._learned_pair_bonus(prefs, [g.id for g in combo])
 
@@ -111,15 +115,17 @@ def evaluate(db: Session, folds: int = 5) -> Dict[str, Any]:
     order = list(range(len(looks)))
     random.Random(7).shuffle(order)
     taste: List[Optional[float]] = [None] * len(looks)
+    reasons: List[Optional[float]] = [None] * len(looks)
     for f in range(folds):
         test = set(order[f::folds])
         train = [looks[i] for i in range(len(looks)) if i not in test]
-        p = compute_preferences(db, include_ratings=True, rated_looks=train)
-        p["style"] = style_embed.style_signal(garments, profile.preferred_styles or [], p.get("item") or {})
-        for i in test:
-            taste[i] = _score(looks[i], garments, gmap, profile, p)
+        for use_reasons, dest in ((False, taste), (True, reasons)):
+            p = compute_preferences(db, include_ratings=True, rated_looks=train, use_reasons=use_reasons)
+            p["style"] = style_embed.style_signal(garments, profile.preferred_styles or [], p.get("item") or {})
+            for i in test:
+                dest[i] = _score(looks[i], garments, gmap, profile, p)
 
-    for name, scores in (("rules", rules), ("style", style), ("taste", taste)):
+    for name, scores in (("rules", rules), ("style", style), ("taste", taste), ("reasons", reasons)):
         out["configs"][name] = round(rating_set.pairwise_accuracy(scores, ratings) or 0.0, 3)
     # 怕冷/怕热 calibration: rules-config accuracy at each personal offset, so the
     # user can see which setting agrees best with their own ratings.
@@ -138,6 +144,8 @@ def evaluate(db: Session, folds: int = 5) -> Dict[str, Any]:
         out["wind"] = {"n_windy": len(windy),
                        "with_wind": out["configs"]["rules"],
                        "without_wind": round(rating_set.pairwise_accuracy(calm, ratings) or 0.0, 3)}
-    out["per_look"] = [{"id": l["id"], "rating": l["rating"], "rules": round(a, 1), "style": round(b, 1),
-                        "taste": round(c, 1)} for l, a, b, c in zip(looks, rules, style, taste)]
+    out["n_reasons"] = sum(1 for l in looks if l["rating"] == -1 and l.get("reason"))
+    out["per_look"] = [{"id": l["id"], "rating": l["rating"], "reason": l.get("reason", ""),
+                        "rules": round(a, 1), "style": round(b, 1), "taste": round(c, 1), "reasons": round(d, 1)}
+                       for l, a, b, c, d in zip(looks, rules, style, taste, reasons)]
     return out

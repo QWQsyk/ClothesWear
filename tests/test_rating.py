@@ -60,7 +60,22 @@ def test_rating_api_end_to_end(env):  # noqa: F811
     assert client.post("/api/rating/nope", json={"rating": 1}).status_code == 404
     assert client.post(f"/api/rating/{looks[0]['id']}", json={"rating": 5}).status_code == 400
     ev = client.get("/api/rating/eval").json()
-    assert ev["n"] == len(looks) and set(ev["configs"]) == {"rules", "style", "taste"}
+    assert ev["n"] == len(looks) and set(ev["configs"]) == {"rules", "style", "taste", "reasons"}
+
+
+def test_rating_reason_roundtrip(env):  # noqa: F811
+    db = env[1]()
+    look = rs.add_looks([{"scenario": {"occasion": "重要会议", "temp_min": 5, "temp_max": 12},
+                          "garment_ids": [1, 3, 5]}])[0]
+    s = rs.rate(look["id"], -1, "item", [3, 99])
+    assert s["no_with_reason"] == 1
+    got = [l for l in rs.rated() if l["id"] == look["id"]][0]
+    assert got["reason"] == "item" and got["reason_garment_ids"] == [3]
+    prefs = compute_preferences(db, rated_looks=[got])
+    assert prefs["item"].get(3, 0) < 0 and 1 not in prefs["item"]
+    rs.rate(look["id"], -1, "too_cold")
+    cold = [l for l in rs.rated() if l["id"] == look["id"]][0]
+    assert compute_preferences(db, rated_looks=[cold])["temp_offset"] > 0
 
 
 def test_eval_reports_thermal_bias_sweep(env):  # noqa: F811

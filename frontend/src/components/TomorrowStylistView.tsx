@@ -28,6 +28,7 @@ import {
   WeatherInfo,
 } from "@/types";
 import LookbookCanvas, { TryOnInfo } from "./LookbookCanvas";
+import DislikeReasonPicker, { DislikeReason, DISLIKE_REASON_LABEL } from "./DislikeReasonPicker";
 import { readError, waitForJob } from "@/lib/tryonJobs";
 
 interface TomorrowStylistViewProps {
@@ -102,6 +103,7 @@ export default function TomorrowStylistView({
   const [wakeUpIdle, setWakeUpIdle] = useState(false);
 
   const [outfits, setOutfits] = useState<Outfit[]>([]);
+  const [reasonFor, setReasonFor] = useState<number | null>(null); // outfit showing the 👎 reason picker
   const [activeIdx, setActiveIdx] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [refining, setRefining] = useState(false);
@@ -275,12 +277,11 @@ export default function TomorrowStylistView({
     setPendingFull(null);
   };
 
-  const handleFeedback = async (outfit: Outfit, signal: "like" | "dislike") => {
-    const next = outfit.user_feedback === signal ? "clear" : signal;
+  const sendFeedback = async (outfit: Outfit, body: Record<string, unknown>) => {
     const resp = await fetch(`/api/stylist/outfits/${outfit.id}/feedback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ signal: next }),
+      body: JSON.stringify(body),
     });
     touchedRef.current = true;
     if (resp.ok) {
@@ -288,6 +289,18 @@ export default function TomorrowStylistView({
       setOutfits((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
       loadPrefs();
     }
+    return resp.ok;
+  };
+
+  const handleFeedback = async (outfit: Outfit, signal: "like" | "dislike") => {
+    const next = outfit.user_feedback === signal ? "clear" : signal;
+    // 👎 counts right away; the reason picker then refines what it teaches
+    const ok = await sendFeedback(outfit, { signal: next });
+    setReasonFor(ok && next === "dislike" ? outfit.id : null);
+  };
+
+  const handleDislikeReason = async (outfit: Outfit, reason: DislikeReason, garmentIds?: number[]) => {
+    if (await sendFeedback(outfit, { signal: "dislike", reason, garment_ids: garmentIds })) setReasonFor(null);
   };
 
   const handleRefineOutfit = async (instructionText?: string) => {
@@ -767,7 +780,7 @@ export default function TomorrowStylistView({
       {outfits.length > 0 && activeOutfit && (
         <div className="space-y-5">
           {/* Look Selector Tabs */}
-          <div className="flex items-center gap-3 overflow-x-auto pb-1">
+          <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-3 overflow-x-auto pb-1 snap-x snap-mandatory sm:snap-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {outfits.slice(0, 6).map((o, idx) => (
               <button
                 key={o.id}
@@ -776,7 +789,7 @@ export default function TomorrowStylistView({
                   setActiveIdx(idx);
                   setCompareOpen(false);
                 }}
-                className={`shrink-0 px-5 py-3 rounded-2xl border text-left transition ${
+                className={`shrink-0 snap-start max-w-[78vw] sm:max-w-none px-5 py-3 rounded-2xl border text-left transition ${
                   activeIdx === idx
                     ? "bg-charcoal text-linen border-charcoal shadow-md"
                     : "bg-white text-charcoal border-sand hover:border-mocha/50"
@@ -962,6 +975,31 @@ export default function TomorrowStylistView({
                   </div>
                 </div>
 
+                {activeOutfit.user_feedback === "dislike" &&
+                  (reasonFor === activeOutfit.id ? (
+                    <DislikeReasonPicker
+                      key={activeOutfit.id}
+                      garments={activeOutfit.garments || []}
+                      current={activeOutfit.user_feedback_reason}
+                      onPick={(r, ids) => handleDislikeReason(activeOutfit, r, ids)}
+                      onSkip={() => setReasonFor(null)}
+                    />
+                  ) : (
+                    <p className="text-[11px] text-warmgray -mt-2">
+                      已点踩
+                      {activeOutfit.user_feedback_reason
+                        ? `：${DISLIKE_REASON_LABEL[activeOutfit.user_feedback_reason] || ""}`
+                        : ""}
+                      <button
+                        type="button"
+                        onClick={() => setReasonFor(activeOutfit.id)}
+                        className="ml-2 underline hover:text-charcoal"
+                      >
+                        {activeOutfit.user_feedback_reason ? "改原因" : "说说原因"}
+                      </button>
+                    </p>
+                  ))}
+
                 {/* Selected Wardrobe Garments Strip */}
                 <div>
                   <h4 className="text-xs tracking-[0.15em] uppercase text-warmgray mb-3">
@@ -1094,14 +1132,14 @@ export default function TomorrowStylistView({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleRefineOutfit();
                       }}
-                      placeholder="告诉造型师你的微调想法，如：把皮鞋换成运动鞋、或者换件浅色上衣..."
-                      className="flex-1 px-4 py-2.5 rounded-full bg-linen border border-sand text-xs text-charcoal focus:outline-none focus:border-mocha"
+                      placeholder="说说想怎么改，如：皮鞋换成运动鞋"
+                      className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-linen border border-sand text-base sm:text-xs text-charcoal focus:outline-none focus:border-mocha"
                     />
                     <button
                       type="button"
                       disabled={refining || !refineInput.trim()}
                       onClick={() => handleRefineOutfit()}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-charcoal text-linen text-xs font-medium hover:bg-mocha disabled:opacity-50 transition"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-full bg-charcoal text-linen text-xs font-medium hover:bg-mocha disabled:opacity-50 transition"
                     >
                       <Send className="w-3.5 h-3.5" />
                       {refining ? "调整中..." : "微调方案"}
