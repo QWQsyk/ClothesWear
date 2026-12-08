@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, BarChart3, Heart, Minus, RefreshCw, Sparkles, X } from "lucide-react";
+import DislikeReasonPicker, { DislikeReason, DISLIKE_REASON_LABEL } from "@/components/DislikeReasonPicker";
 
 interface RateGarment {
   id: number;
@@ -17,6 +18,8 @@ interface RateLook {
   title: string;
   garments: RateGarment[];
   rating: number | null;
+  reason?: string;
+  reason_garment_ids?: number[];
 }
 
 interface Summary {
@@ -25,10 +28,12 @@ interface Summary {
   like: number;
   so_so: number;
   no: number;
+  no_with_reason?: number;
 }
 
 interface EvalResult {
   n: number;
+  n_reasons?: number;
   configs: Record<string, number>;
   message?: string;
 }
@@ -36,7 +41,8 @@ interface EvalResult {
 const CONFIG_LABELS: Record<string, string> = {
   rules: "只用规则",
   style: "+ FashionCLIP 风格",
-  taste: "+ 你的口味向量",
+  taste: "+ 你的口味向量（不看原因）",
+  reasons: "+ 口味向量 + 点踩原因",
 };
 
 const CHOICES: { value: number; label: string; icon: React.ReactNode; active: string }[] = [
@@ -52,6 +58,7 @@ export default function RatePage() {
   const [error, setError] = useState("");
   const [evalRes, setEvalRes] = useState<EvalResult | null>(null);
   const [onlyUnrated, setOnlyUnrated] = useState(true);
+  const [reasonFor, setReasonFor] = useState<string | null>(null); // look showing the "why not" picker
 
   const load = useCallback(async () => {
     const d = await (await fetch("/api/rating", { cache: "no-store" })).json();
@@ -78,16 +85,27 @@ export default function RatePage() {
     }
   };
 
-  const rate = async (id: string, value: number) => {
-    const current = looks.find((l) => l.id === id)?.rating;
-    const next = current === value ? null : value;
-    setLooks((ls) => ls.map((l) => (l.id === id ? { ...l, rating: next } : l)));
+  const post = async (id: string, body: Record<string, unknown>) => {
     const r = await fetch(`/api/rating/${id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rating: next }),
+      body: JSON.stringify(body),
     });
     if (r.ok) setSummary((await r.json()).summary);
+  };
+
+  const rate = async (id: string, value: number) => {
+    const current = looks.find((l) => l.id === id)?.rating;
+    const next = current === value ? null : value;
+    setLooks((ls) => ls.map((l) => (l.id === id ? { ...l, rating: next, reason: "" } : l)));
+    setReasonFor(next === -1 ? id : null);
+    await post(id, { rating: next });
+  };
+
+  const rateReason = async (id: string, reason: DislikeReason, garmentIds?: number[]) => {
+    setLooks((ls) => ls.map((l) => (l.id === id ? { ...l, reason, reason_garment_ids: garmentIds || [] } : l)));
+    setReasonFor(null);
+    await post(id, { rating: -1, reason, garment_ids: garmentIds });
   };
 
   const runEval = async () => {
@@ -99,7 +117,7 @@ export default function RatePage() {
     }
   };
 
-  const shown = onlyUnrated ? looks.filter((l) => l.rating === null) : looks;
+  const shown = onlyUnrated ? looks.filter((l) => l.rating === null || l.id === reasonFor) : looks;
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -118,6 +136,7 @@ export default function RatePage() {
           {summary && (
             <span className="text-xs text-warmgray">
               已评 {summary.rated} / {summary.total} · 喜欢 {summary.like} · 一般 {summary.so_so} · 不要 {summary.no}
+              {summary.no > 0 && `（${summary.no_with_reason ?? 0} 条带原因）`}
             </span>
           )}
           <button
@@ -154,7 +173,7 @@ export default function RatePage() {
           ) : (
             <>
               <p className="text-[11px] text-warmgray mt-1">
-                基于 {evalRes.n} 条评分：在「你更喜欢 A 而不是 B」的所有组合里，算法也给 A 打了更高分的比例。50% 等于随机。口味向量用交叉验证，不会拿一套搭配的评分去给它自己打分。
+                基于 {evalRes.n} 条评分（其中 {evalRes.n_reasons ?? 0} 条「不要」带原因）：在「你更喜欢 A 而不是 B」的所有组合里，算法也给 A 打了更高分的比例。50% 等于随机。口味向量用交叉验证，不会拿一套搭配的评分去给它自己打分。
               </p>
               <div className="mt-4 space-y-2">
                 {Object.entries(evalRes.configs).map(([k, v]) => (
@@ -232,6 +251,25 @@ export default function RatePage() {
                 </button>
               ))}
             </div>
+            {l.rating === -1 &&
+              (reasonFor === l.id ? (
+                <div className="mt-3">
+                  <DislikeReasonPicker
+                    compact
+                    garments={l.garments}
+                    current={l.reason}
+                    onPick={(r, ids) => rateReason(l.id, r, ids)}
+                    onSkip={() => setReasonFor(null)}
+                  />
+                </div>
+              ) : (
+                <p className="text-[11px] text-warmgray mt-2">
+                  {l.reason ? `原因：${DISLIKE_REASON_LABEL[l.reason] || l.reason}` : "没写原因"}
+                  <button type="button" onClick={() => setReasonFor(l.id)} className="ml-2 underline hover:text-charcoal">
+                    {l.reason ? "改" : "补一个"}
+                  </button>
+                </p>
+              ))}
           </article>
         ))}
       </div>

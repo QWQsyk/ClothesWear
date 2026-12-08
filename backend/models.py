@@ -157,6 +157,10 @@ class OutfitFeedback(Base):
     outfit_id = Column(Integer, index=True, nullable=True)
     signal = Column(String(20), nullable=False)
     garment_ids = Column(JSON, default=list)
+    # why a dislike happened (see services/preferences.DISLIKE_REASONS); "" = no reason given
+    reason = Column(String(20), default="")
+    # reason details: {"garment_ids": [...]} for "item", {"occasion": "..."} for "occasion"
+    detail = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

@@ -118,6 +118,9 @@ class StylistRequest(BaseModel):
 
 class OutfitFeedbackRequest(BaseModel):
     signal: str  # "like" | "dislike" | "clear"
+    # optional, dislike only: too_cold | too_hot | colors | item | occasion
+    reason: Optional[str] = None
+    garment_ids: Optional[List[int]] = None  # the disliked piece(s) when reason == "item"
 
 
 class OutfitRefineRequest(BaseModel):

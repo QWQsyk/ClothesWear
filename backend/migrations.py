@@ -16,6 +16,7 @@ ADDED_COLUMNS = {
     "user_profile": {"gender": "VARCHAR(20) DEFAULT 'unisex'"},
     "ai_settings": {"text_base_url": "VARCHAR(300) DEFAULT ''", "text_api_key": "VARCHAR(300) DEFAULT ''"},
     "outfits": {"source": "VARCHAR(20) DEFAULT 'rules'", "theme": "VARCHAR(200) DEFAULT ''"},
+    "outfit_feedback": {"reason": "VARCHAR(20) DEFAULT ''", "detail": "JSON"},
     "users": {"is_active": "BOOLEAN DEFAULT 1", "must_change_password": "BOOLEAN DEFAULT 0"},
 }
 
