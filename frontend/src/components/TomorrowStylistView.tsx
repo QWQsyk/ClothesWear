@@ -28,6 +28,7 @@ import {
   WeatherInfo,
 } from "@/types";
 import LookbookCanvas, { TryOnInfo } from "./LookbookCanvas";
+import DislikeReasonPicker, { DislikeReason, DISLIKE_REASON_LABEL } from "./DislikeReasonPicker";
 import { readError, waitForJob } from "@/lib/tryonJobs";
 
 interface TomorrowStylistViewProps {
@@ -102,6 +103,7 @@ export default function TomorrowStylistView({
   const [wakeUpIdle, setWakeUpIdle] = useState(false);
 
   const [outfits, setOutfits] = useState<Outfit[]>([]);
+  const [reasonFor, setReasonFor] = useState<number | null>(null); // outfit showing the 👎 reason picker
   const [activeIdx, setActiveIdx] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [refining, setRefining] = useState(false);
@@ -275,12 +277,11 @@ export default function TomorrowStylistView({
     setPendingFull(null);
   };
 
-  const handleFeedback = async (outfit: Outfit, signal: "like" | "dislike") => {
-    const next = outfit.user_feedback === signal ? "clear" : signal;
+  const sendFeedback = async (outfit: Outfit, body: Record<string, unknown>) => {
     const resp = await fetch(`/api/stylist/outfits/${outfit.id}/feedback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ signal: next }),
+      body: JSON.stringify(body),
     });
     touchedRef.current = true;
     if (resp.ok) {
@@ -288,6 +289,18 @@ export default function TomorrowStylistView({
       setOutfits((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
       loadPrefs();
     }
+    return resp.ok;
+  };
+
+  const handleFeedback = async (outfit: Outfit, signal: "like" | "dislike") => {
+    const next = outfit.user_feedback === signal ? "clear" : signal;
+    // 👎 counts right away; the reason picker then refines what it teaches
+    const ok = await sendFeedback(outfit, { signal: next });
+    setReasonFor(ok && next === "dislike" ? outfit.id : null);
+  };
+
+  const handleDislikeReason = async (outfit: Outfit, reason: DislikeReason, garmentIds?: number[]) => {
+    if (await sendFeedback(outfit, { signal: "dislike", reason, garment_ids: garmentIds })) setReasonFor(null);
   };
 
   const handleRefineOutfit = async (instructionText?: string) => {
@@ -950,6 +963,31 @@ export default function TomorrowStylistView({
                     </button>
                   </div>
                 </div>
+
+                {activeOutfit.user_feedback === "dislike" &&
+                  (reasonFor === activeOutfit.id ? (
+                    <DislikeReasonPicker
+                      key={activeOutfit.id}
+                      garments={activeOutfit.garments || []}
+                      current={activeOutfit.user_feedback_reason}
+                      onPick={(r, ids) => handleDislikeReason(activeOutfit, r, ids)}
+                      onSkip={() => setReasonFor(null)}
+                    />
+                  ) : (
+                    <p className="text-[11px] text-warmgray -mt-2">
+                      已点踩
+                      {activeOutfit.user_feedback_reason
+                        ? `：${DISLIKE_REASON_LABEL[activeOutfit.user_feedback_reason] || ""}`
+                        : ""}
+                      <button
+                        type="button"
+                        onClick={() => setReasonFor(activeOutfit.id)}
+                        className="ml-2 underline hover:text-charcoal"
+                      >
+                        {activeOutfit.user_feedback_reason ? "改原因" : "说说原因"}
+                      </button>
+                    </p>
+                  ))}
 
                 {/* Selected Wardrobe Garments Strip */}
                 <div>

@@ -521,8 +521,8 @@ async def generate_stylist_outfits(
     1. Filter & group wardrobe items by category, weather suitability, and cooldown.
     2. Use LLM (if configured) + Golden Styling Rules to synthesize 3 distinct editorial looks.
     """
-    t_min = weather.get("temp_min", 13)
-    t_max = weather.get("temp_max", 21)
+    # dress for the temperature this person feels (learned from "too cold / too hot" dislikes)
+    t_min, t_max = _felt_temps(weather.get("temp_min", 13), weather.get("temp_max", 21), preferences)
     avg_temp = (t_min + t_max) / 2.0
     temp_diff = t_max - t_min
     # a wide day/night spread only calls for a coat when the morning is actually cool
@@ -568,7 +568,7 @@ async def generate_stylist_outfits(
         targets = _temp_targets(float(t_min), float(t_max))
         item_scores = {
             g.id: _item_pref_score(g, profile, occasion, mood, must_include_ids, wake_up_idle, recent_worn_ids)
-            + _learned_item_bonus(preferences, g.id)
+            + _learned_item_bonus(preferences, g.id, occasion)
             for g in garments
         }
 
@@ -1283,9 +1283,18 @@ async def _llm_pick_and_write(
     return looks
 
 
-def _learned_item_bonus(preferences: Optional[Dict[str, Any]], garment_id: int) -> float:
+def _felt_temps(t_min: Any, t_max: Any, preferences: Optional[Dict[str, Any]]) -> Tuple[float, float]:
+    """Forecast shifted by the learned warmth calibration: someone who keeps saying
+    "too cold" is dressed as if the day were a little colder."""
+    off = float((preferences or {}).get("temp_offset", 0.0) or 0.0)
+    return float(t_min) - off, float(t_max) - off
+
+
+def _learned_item_bonus(preferences: Optional[Dict[str, Any]], garment_id: int, occasion: str = "") -> float:
     prefs = preferences or {}
     bonus = 2.5 * (prefs.get("item") or {}).get(garment_id, 0.0)
+    # "not right for this occasion" only counts against the piece for that occasion
+    bonus += 2.5 * (prefs.get("occasion_item") or {}).get((occasion, garment_id), 0.0)
     # FashionCLIP: closeness to the preferred styles and to liked items (0 when unavailable)
     bonus += ((prefs.get("style") or {}).get("item") or {}).get(garment_id, 0.0)
     # one cap over all learned signals together: stacked "liked" bonuses made a few
@@ -1331,13 +1340,12 @@ def _rule_based_aesthetic_looks(
     contrast, silhouette balance and personal preference, then pick 3
     high-scoring looks that differ from each other.
     """
-    t_min = float(weather.get("temp_min", 13))
-    t_max = float(weather.get("temp_max", 21))
+    t_min, t_max = _felt_temps(weather.get("temp_min", 13), weather.get("temp_max", 21), preferences)
     targets = _temp_targets(t_min, t_max)
 
     item_scores = {
         g.id: _item_pref_score(g, profile, occasion, mood, must_include_ids, wake_up_idle, recent_worn_ids)
-        + _learned_item_bonus(preferences, g.id)
+        + _learned_item_bonus(preferences, g.id, occasion)
         for g in garments
     }
 

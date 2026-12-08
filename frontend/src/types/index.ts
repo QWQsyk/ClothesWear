@@ -80,6 +80,7 @@ export interface Outfit {
   chat_history: { role: "user" | "assistant"; content: string }[];
   is_saved: boolean;
   user_feedback?: "like" | "dislike" | null;
+  user_feedback_reason?: string;
   taste_note?: string;
   tryon_cleared?: boolean;
   created_at?: string;
