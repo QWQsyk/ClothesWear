@@ -134,3 +134,12 @@ class CalendarAssignRequest(BaseModel):
     occasion: Optional[str] = "日常通勤"
     weather_summary: Optional[str] = ""
     note: Optional[str] = ""
+
+
+class CalendarManualLogRequest(BaseModel):
+    """Log what was actually worn on a day by picking garments directly."""
+    wear_date: str
+    garment_ids: List[int]
+    occasion: Optional[str] = "日常通勤"
+    weather_summary: Optional[str] = ""
+    note: Optional[str] = ""
