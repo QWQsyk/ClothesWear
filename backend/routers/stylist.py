@@ -103,6 +103,7 @@ def list_outfits(db: Session = Depends(get_db)) -> List[Dict[str, Any]]:
     outfits = (
         db.query(Outfit)
         .filter((Outfit.is_saved == True) | (Outfit.created_at >= since))  # noqa: E712
+        .filter((Outfit.source != "manual") | (Outfit.is_saved == True))  # noqa: E712  hand-logged days live in the calendar
         .order_by(Outfit.id.desc())
         .limit(24)
         .all()

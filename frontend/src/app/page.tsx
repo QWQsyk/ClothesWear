@@ -17,6 +17,9 @@ import {
   Thermometer,
   ArrowUpRight,
   Pencil,
+  CalendarCheck,
+  Check,
+  X,
 } from "lucide-react";
 import {
   CATEGORY_META,
@@ -35,6 +38,20 @@ import { UserChip } from "@/components/AuthGate";
 
 type ActiveTab = "wardrobe" | "stylist" | "calendar" | "settings";
 
+/** Local "today" as YYYY-MM-DD (the browser's calendar day, not UTC). */
+function localToday(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** The day before a YYYY-MM-DD date, using pure UTC arithmetic. */
+function dayBefore(iso: string): string {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("wardrobe");
   const [garments, setGarments] = useState<Garment[]>([]);
@@ -52,6 +69,13 @@ export default function HomePage() {
   const [reviewOnly, setReviewOnly] = useState(false);
   const [editing, setEditing] = useState<Garment | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+
+  // "What I wore today": multi-select garments and log them to the calendar
+  const [logMode, setLogMode] = useState(false);
+  const [logIds, setLogIds] = useState<number[]>([]);
+  const [logDate, setLogDate] = useState<string>(localToday());
+  const [logSaving, setLogSaving] = useState(false);
+  const [logToast, setLogToast] = useState<string | null>(null);
 
   // Upload modal & Stylist bridge
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -184,6 +208,57 @@ export default function HomePage() {
   const handleResetDemo = async () => {
     const resp = await fetch("/api/wardrobe/demo/reset", { method: "POST" });
     if (resp.ok) fetchAllCoreData();
+  };
+
+  // The weather endpoint returns "tomorrow" in the profile city's timezone,
+  // so the city's today is the day before; fall back to the browser's day.
+  const todayDate = weather?.date ? dayBefore(weather.date) : localToday();
+
+  const startLogMode = () => {
+    setLogMode(true);
+    setLogIds([]);
+    setLogDate(todayDate);
+    setLogToast(null);
+  };
+
+  const exitLogMode = () => {
+    setLogMode(false);
+    setLogIds([]);
+  };
+
+  const toggleLogPick = (id: number) =>
+    setLogIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+
+  const submitWornLog = async () => {
+    if (!logIds.length || logSaving) return;
+    setLogSaving(true);
+    try {
+      const resp = await fetch("/api/calendar/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wear_date: logDate,
+          garment_ids: logIds,
+          note: "手动记录的实际穿搭",
+        }),
+      });
+      if (resp.ok) {
+        const dayLabel = logDate === todayDate ? "今天" : logDate;
+        setLogToast(
+          `已记录${dayLabel}穿了 ${logIds.length} 件单品：穿着次数已更新，推荐会在冷却期内避开它们，并学习你的搭配偏好。`
+        );
+        exitLogMode();
+        const gResp = await fetch("/api/wardrobe");
+        if (gResp.ok) setGarments(await gResp.json());
+      } else {
+        const err = await resp.json().catch(() => null);
+        setLogToast(err?.detail || "记录失败，请稍后再试");
+      }
+    } finally {
+      setLogSaving(false);
+    }
   };
 
   const handleStyleWithGarment = (garmentId: number) => {
@@ -399,8 +474,22 @@ export default function HomePage() {
                 )}
               </div>
 
-              {/* Demo Wardrobe Quick Actions */}
+              {/* Log today's outfit + Demo Wardrobe Quick Actions */}
               <div className="flex items-center gap-2 self-end lg:self-center">
+                {garments.length > 0 && (
+                  <button
+                    onClick={logMode ? exitLogMode : startLogMode}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-medium border transition ${
+                      logMode
+                        ? "bg-charcoal text-linen border-charcoal"
+                        : "bg-linen text-charcoal border-sand hover:border-mocha/50"
+                    }`}
+                    title="在衣橱里勾选今天实际穿的单品，一键记入穿搭日历"
+                  >
+                    <CalendarCheck className="w-3.5 h-3.5 text-terracotta" />
+                    {logMode ? "取消记录" : "记录今天穿了什么"}
+                  </button>
+                )}
                 {hasDemoItems ? (
                   <button
                     onClick={handleClearDemo}
@@ -420,6 +509,24 @@ export default function HomePage() {
                 )}
               </div>
             </div>
+
+            {logMode && (
+              <div className="rounded-2xl border border-mocha/30 bg-stone px-4 py-3 text-xs text-charcoal">
+                点选今天实际穿的单品（可跨分类切换筛选继续选），选好后在底部确认。
+              </div>
+            )}
+            {logToast && !logMode && (
+              <div className="fixed z-40 bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-xl flex items-start justify-between gap-3 rounded-2xl border border-sand bg-white px-4 py-3 text-xs text-charcoal shadow-lg">
+                <span>{logToast}</span>
+                <button
+                  onClick={() => setLogToast(null)}
+                  className="text-warmgray hover:text-charcoal shrink-0"
+                  aria-label="关闭"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Garment Gallery Grid */}
             {loading ? (
@@ -458,11 +565,43 @@ export default function HomePage() {
                     ? g.original_image_path
                     : g.cutout_image_path || g.original_image_path;
 
+                  const picked = logIds.includes(g.id);
                   return (
                     <div
                       key={g.id}
-                      className="group bg-white border border-sand rounded-3xl overflow-hidden flex flex-col justify-between transition-all hover:shadow-lg hover:border-mocha/40"
+                      onClickCapture={
+                        logMode
+                          ? (e) => {
+                              // in log mode the whole card is one toggle
+                              e.stopPropagation();
+                              e.preventDefault();
+                              toggleLogPick(g.id);
+                            }
+                          : undefined
+                      }
+                      role={logMode ? "checkbox" : undefined}
+                      aria-checked={logMode ? picked : undefined}
+                      className={`group relative bg-white border rounded-3xl overflow-hidden flex flex-col justify-between transition-all ${
+                        logMode
+                          ? `cursor-pointer select-none ${
+                              picked
+                                ? "border-charcoal ring-2 ring-charcoal shadow-lg"
+                                : "border-sand hover:border-mocha/50"
+                            }`
+                          : "border-sand hover:shadow-lg hover:border-mocha/40"
+                      }`}
                     >
+                      {logMode && (
+                        <span
+                          className={`absolute z-10 top-3.5 right-3.5 w-7 h-7 rounded-full border-2 flex items-center justify-center transition ${
+                            picked
+                              ? "bg-charcoal border-charcoal text-linen"
+                              : "bg-white/90 border-sand text-transparent"
+                          }`}
+                        >
+                          <Check className="w-4 h-4" />
+                        </span>
+                      )}
                       {/* 3:4 Gallery Frame */}
                       <div className="relative aspect-[3/4] w-full bg-[#F4F1EA] flex items-center justify-center p-6 overflow-hidden">
                         <img
@@ -494,7 +633,7 @@ export default function HomePage() {
                         </div>
 
                         {/* Top Right Favorite & Delete */}
-                        <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                        <div className={`absolute top-3.5 right-3.5 flex items-center gap-1.5 ${logMode ? "hidden" : ""}`}>
                           <button
                             onClick={() => toggleFavorite(g)}
                             className={`p-2 rounded-full backdrop-blur-sm border transition ${
@@ -527,7 +666,7 @@ export default function HomePage() {
                         </div>
 
                         {/* Bottom Hover Bar: Toggle Cutout/Original & Style with it */}
-                        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className={`absolute bottom-3 left-3 right-3 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity ${logMode ? "hidden" : ""}`}>
                           <button
                             onClick={() => toggleImageVersion(g)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/95 border border-sand text-[10px] text-charcoal shadow-sm hover:bg-stone"
@@ -652,6 +791,46 @@ export default function HomePage() {
           />
         )}
       </main>
+
+      {activeTab === "wardrobe" && logMode && (
+        <div className="sticky bottom-0 z-30 border-t border-sand bg-linen/95 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-xs text-charcoal">
+              <span className="font-serif text-sm">已选 {logIds.length} 件</span>
+              <label className="inline-flex items-center gap-1.5 text-warmgray">
+                日期
+                <input
+                  type="date"
+                  value={logDate}
+                  max={todayDate}
+                  onChange={(e) => e.target.value && setLogDate(e.target.value)}
+                  className="px-2 py-1 rounded-full bg-white border border-sand text-charcoal focus:outline-none focus:border-mocha"
+                />
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={exitLogMode}
+                className="px-4 py-2 rounded-full bg-stone border border-sand text-xs text-charcoal"
+              >
+                取消
+              </button>
+              <button
+                onClick={submitWornLog}
+                disabled={!logIds.length || logSaving}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-charcoal text-linen text-xs font-medium disabled:opacity-40 hover:bg-mocha transition"
+              >
+                <CalendarCheck className="w-3.5 h-3.5 text-terracotta" />
+                {logSaving
+                  ? "记录中..."
+                  : logDate === todayDate
+                  ? "记为今天的穿搭"
+                  : `记为 ${logDate} 的穿搭`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Upload & AI Cataloging Modal */}
       {editing && (
