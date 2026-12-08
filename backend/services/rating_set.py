@@ -27,6 +27,7 @@ OCCASIONS = ["日常通勤", "重要会议", "约会看展", "周末休闲", "�
 # early batches used names the app doesn't have, which silently skipped the formality rules
 _OLD_OCCASIONS = {"约会": "约会看展", "正式会议": "重要会议", "朋友聚会": "聚餐派对", "户外出游": "户外旅行"}
 TEMPS = [(0, 8), (6, 14), (12, 20), (17, 25), (22, 29), (26, 33)]
+WINDS = [5, 15, 30]  # km/h daily max: calm / breezy / windy — so ratings can test the wind-chill model
 RATING_SIGNAL = {1: 1.5, 0: 0.0, -1: -2.0}  # same weights as like / dislike feedback
 
 _lock = threading.Lock()
@@ -56,7 +57,8 @@ def scenarios(n: int, seed: Optional[int] = None) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
     combos = [(o, t) for o in OCCASIONS for t in TEMPS]
     rng.shuffle(combos)
-    return [{"occasion": o, "temp_min": lo, "temp_max": hi} for o, (lo, hi) in combos[:n]]
+    return [{"occasion": o, "temp_min": lo, "temp_max": hi, "wind_kmh": rng.choice(WINDS)}
+            for o, (lo, hi) in combos[:n]]
 
 
 def add_looks(looks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

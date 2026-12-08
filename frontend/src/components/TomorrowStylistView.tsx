@@ -510,6 +510,17 @@ export default function TomorrowStylistView({
                 <Droplets className="w-3.5 h-3.5 text-mocha" />
                 降水概率 {shownWeather?.rain_prob ?? 10}%
               </span>
+              {shownWeather?.feels_min !== undefined &&
+                shownWeather.feels_max !== undefined &&
+                (shownWeather.feels_min !== shownWeather.temp_min ||
+                  shownWeather.feels_max !== shownWeather.temp_max) && (
+                  <span
+                    className="flex items-center gap-1 text-mocha"
+                    title={`已计入风速 ${shownWeather.wind_kmh ?? 0}km/h 和你的怕冷/怕热设置`}
+                  >
+                    体感 {shownWeather.feels_min}°~{shownWeather.feels_max}°
+                  </span>
+                )}
               <span className="font-mono text-[11px]">
                 {shownWeather?.date || "明日"}
               </span>

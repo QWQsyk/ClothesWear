@@ -60,6 +60,41 @@ def _compute_layering_advice(temp_min: int, temp_max: int, rain_prob: int) -> st
     return "；".join(tips) + "。"
 
 
+def wind_chill_delta(temp_c: float, wind_kmh: Optional[float]) -> float:
+    """
+    How many degrees colder the wind makes `temp_c` feel (<= 0).
+
+    Below 10°C this is the JAG/TI wind-chill index (the one weather services
+    use). It is only defined for the cold, but a stiff breeze still takes the
+    edge off a 15°C morning, so the effect fades out linearly to zero at 20°C.
+    `wind_kmh` is the forecast's daily *max* 10 m wind, which overstates what
+    you feel most of the day, so it is damped a little first.
+    """
+    v = 0.8 * float(wind_kmh or 0)
+    if v < 5:
+        return 0.0
+    t = min(float(temp_c), 10.0)
+    wc = 13.12 + 0.6215 * t - 11.37 * v ** 0.16 + 0.3965 * t * v ** 0.16
+    delta = min(0.0, wc - t)
+    if temp_c > 10:
+        delta *= max(0.0, (20.0 - temp_c) / 10.0)
+    return max(-8.0, delta)
+
+
+def feels_like(temp_c: float, wind_kmh: Optional[float] = 0, bias: Optional[float] = 0) -> float:
+    """Temperature as this user experiences it: wind chill + personal bias
+    (negative = runs cold / 怕冷, positive = runs hot / 怕热)."""
+    return float(temp_c) + wind_chill_delta(temp_c, wind_kmh) + float(bias or 0)
+
+
+def add_feels_like(weather: Dict[str, Any], bias: Optional[float] = 0) -> Dict[str, Any]:
+    """Annotate a forecast with the user's feels-like range (for display)."""
+    wind = weather.get("wind_kmh") or 0
+    weather["feels_min"] = round(feels_like(weather.get("temp_min", 13), wind, bias))
+    weather["feels_max"] = round(feels_like(weather.get("temp_max", 21), wind, bias))
+    return weather
+
+
 _WEATHER_CACHE: Dict[str, Any] = {}
 _CACHE_SECONDS = 30 * 60
 
@@ -85,7 +120,7 @@ async def get_weather_for_date(
     data = await _fetch_weather(lat, lon, city_display, target_date)
     if data.get("source") == "live":
         _WEATHER_CACHE[key] = (time.time(), data)
-    return data
+    return dict(data)  # callers edit their copy (custom temps, feels-like); keep the cache clean
 
 
 async def _fetch_weather(

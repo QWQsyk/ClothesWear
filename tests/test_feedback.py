@@ -173,8 +173,13 @@ def test_too_cold_calibrates_temperature_not_clothes(env):
     db.close()
     assert prefs["temp_offset"] > 1.5 and not prefs["item"] and not prefs["pair"]
     assert 0 < after_hot["temp_offset"] < prefs["temp_offset"]
-    from backend.services.ai_engine import _felt_temps
-    assert _felt_temps(14, 22, prefs)[0] < 14
+    from backend.models import UserProfile
+    from backend.services.ai_engine import _weather_targets
+    w = {"temp_min": 14, "temp_max": 22}
+    assert _weather_targets(w, UserProfile(), prefs)["outer"] < 14
+    # learned offset stacks with the manual 怕冷/怕热 setting
+    assert (_weather_targets(w, UserProfile(thermal_bias=-1), prefs)["outer"]
+            == _weather_targets(w, UserProfile(), prefs)["outer"] - 1)
 
 
 def test_dislike_reason_api(env):

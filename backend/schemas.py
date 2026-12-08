@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GarmentBase(BaseModel):
@@ -83,6 +83,8 @@ class UserProfileSchema(BaseModel):
     city_lat: float = 31.2304
     city_lon: float = 121.4737
     body_photos: List[Dict[str, Any]] = []
+    # °C, negative = 怕冷, positive = 怕热 (see models.UserProfile.thermal_bias)
+    thermal_bias: Optional[float] = Field(0.0, ge=-5, le=5)
 
 
 class AISettingsSchema(BaseModel):

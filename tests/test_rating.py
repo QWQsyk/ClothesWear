@@ -76,3 +76,27 @@ def test_rating_reason_roundtrip(env):  # noqa: F811
     rs.rate(look["id"], -1, "too_cold")
     cold = [l for l in rs.rated() if l["id"] == look["id"]][0]
     assert compute_preferences(db, rated_looks=[cold])["temp_offset"] > 0
+
+
+def test_eval_reports_thermal_bias_sweep(env):  # noqa: F811
+    client = env[0]
+    client.post("/api/rating/batch?n_scenarios=8")
+    looks = client.get("/api/rating").json()["looks"]
+    assert all("wind_kmh" in l["scenario"] for l in looks)
+    for k, l in enumerate(looks):
+        client.post(f"/api/rating/{l['id']}", json={"rating": [1, -1, 0][k % 3]})
+    ev = client.get("/api/rating/eval").json()
+    assert set(ev["thermal_bias_sweep"]) == {"-4", "-3", "-2", "-1", "+0", "+1", "+2", "+3", "+4"}
+    assert ev["thermal_bias_best"] in [float(k) for k in ev["thermal_bias_sweep"]]
+    # with the default offset the sweep's 0 entry is the rules config itself
+    assert ev["thermal_bias_sweep"]["+0"] == ev["configs"]["rules"]
+
+
+def test_profile_thermal_bias_roundtrip(env):  # noqa: F811
+    client = env[0]
+    p = client.get("/api/settings/profile").json()
+    assert p["thermal_bias"] == 0
+    p["thermal_bias"] = -1.5
+    assert client.put("/api/settings/profile", json=p).json()["thermal_bias"] == -1.5
+    p["thermal_bias"] = 9
+    assert client.put("/api/settings/profile", json=p).status_code == 422

@@ -14,7 +14,7 @@ interface RateGarment {
 
 interface RateLook {
   id: string;
-  scenario: { occasion: string; temp_min: number; temp_max: number };
+  scenario: { occasion: string; temp_min: number; temp_max: number; wind_kmh?: number };
   title: string;
   garments: RateGarment[];
   rating: number | null;
@@ -36,7 +36,14 @@ interface EvalResult {
   n_reasons?: number;
   configs: Record<string, number>;
   message?: string;
+  thermal_bias?: number;
+  thermal_bias_sweep?: Record<string, number>;
+  thermal_bias_best?: number;
+  wind?: { n_windy: number; with_wind: number; without_wind: number };
 }
+
+const biasLabel = (b: number) =>
+  b === 0 ? "正常" : b < 0 ? `怕冷 ${Math.abs(b)}°` : `怕热 ${b}°`;
 
 const CONFIG_LABELS: Record<string, string> = {
   rules: "只用规则",
@@ -186,6 +193,37 @@ export default function RatePage() {
                   </div>
                 ))}
               </div>
+              {evalRes.thermal_bias_sweep && (
+                <div className="mt-5 pt-4 border-t border-sand">
+                  <h3 className="text-xs text-charcoal">怕冷 / 怕热校准</h3>
+                  <p className="text-[11px] text-warmgray mt-1">
+                    把「只用规则」的打分按不同的体感偏移重算一遍。和你评分最一致的是
+                    「{biasLabel(evalRes.thermal_bias_best ?? 0)}」，你现在设置的是「{biasLabel(evalRes.thermal_bias ?? 0)}」，可在「我的档案」里调整。
+                  </p>
+                  <div className="mt-3 flex items-end gap-1.5 h-20">
+                    {Object.entries(evalRes.thermal_bias_sweep).map(([k, v]) => {
+                      const b = Number(k);
+                      const best = b === evalRes.thermal_bias_best;
+                      return (
+                        <div key={k} className="flex-1 flex flex-col items-center gap-1" title={`${biasLabel(b)}：${Math.round(v * 100)}%`}>
+                          <span className="text-[10px] tabular-nums text-warmgray">{Math.round(v * 100)}</span>
+                          <div
+                            className={`w-full rounded-t ${best ? "bg-terracotta" : "bg-sand"}`}
+                            style={{ height: `${Math.max(4, (v - 0.4) * 100)}%` }}
+                          />
+                          <span className="text-[10px] text-warmgray tabular-nums">{b > 0 ? `+${b}` : b}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {evalRes.wind && (
+                    <p className="text-[11px] text-warmgray mt-3">
+                      风寒修正（{evalRes.wind.n_windy} 条带风速的评分）：考虑风 {Math.round(evalRes.wind.with_wind * 100)}% ·
+                      不考虑风 {Math.round(evalRes.wind.without_wind * 100)}%
+                    </p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </section>
@@ -222,6 +260,7 @@ export default function RatePage() {
               <span className="px-2 py-0.5 rounded-full bg-stone border border-sand text-mocha">{l.scenario.occasion}</span>
               <span>
                 {l.scenario.temp_min}~{l.scenario.temp_max}°C
+                {l.scenario.wind_kmh ? ` · 风 ${l.scenario.wind_kmh}km/h` : ""}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 mt-3 flex-1">
