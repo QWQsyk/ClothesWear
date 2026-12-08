@@ -95,6 +95,8 @@ export interface WeatherInfo {
   weather_icon: string;
   rain_prob?: number;
   wind_kmh?: number;
+  feels_min?: number;
+  feels_max?: number;
   advice?: string;
   source?: string;
 }
@@ -116,6 +118,7 @@ export interface UserProfile {
   city_lat: number;
   city_lon: number;
   body_photos: { id: string; url: string; label: string }[];
+  thermal_bias?: number;
 }
 
 export interface AISettings {

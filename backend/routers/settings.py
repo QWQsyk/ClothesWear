@@ -16,7 +16,7 @@ from ..models import AISettings, UserProfile
 from ..schemas import AISettingsSchema, UserProfileSchema
 from ..services.ai_engine import call_llm
 from ..services.key_vault import remember_key
-from ..services.weather import get_weather_for_date, PRESET_CITIES, get_tomorrow_weather, search_city_coordinates
+from ..services.weather import add_feels_like, get_weather_for_date, PRESET_CITIES, get_tomorrow_weather, search_city_coordinates
 
 from ..auth import check_base_url, get_current_user, require_admin
 from ..services.platform import platform_ai_available
@@ -164,12 +164,13 @@ async def get_profile_tomorrow_weather(
 ) -> Dict[str, Any]:
     """Forecast for `date` (YYYY-MM-DD, up to 7 days ahead); defaults to tomorrow."""
     profile = db.query(UserProfile).first() or UserProfile()
-    return await get_weather_for_date(
+    weather = await get_weather_for_date(
         lat=profile.city_lat,
         lon=profile.city_lon,
         city_display=profile.city_display or "上海",
         target_date=date,
     )
+    return add_feels_like(weather, profile.thermal_bias)
 
 
 @router.get("/cities")

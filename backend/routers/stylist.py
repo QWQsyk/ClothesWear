@@ -19,7 +19,7 @@ from ..services.ai_engine import (
 )
 from ..services.preferences import clear_feedback, compute_preferences, outfit_feedback_state, record_feedback
 from ..services.platform import effective_ai_settings
-from ..services.weather import get_weather_for_date
+from ..services.weather import add_feels_like, get_weather_for_date
 
 UNSAVED_TTL = timedelta(days=3)  # unsaved proposals are pruned after this
 RECENT_WINDOW = timedelta(hours=12)  # unsaved proposals still shown after a reload
@@ -189,6 +189,7 @@ async def generate_outfits_endpoint(
         weather["temp_max"] = req.custom_temp_max
     if req.custom_weather_desc:
         weather["weather_desc"] = req.custom_weather_desc
+    add_feels_like(weather, profile.thermal_bias)
 
     # Find garments worn in the last `cooldown_days`
     cooldown_days = settings.cooldown_days or 3

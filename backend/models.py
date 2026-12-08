@@ -69,6 +69,9 @@ class UserProfile(Base):
     city_lat = Column(Float, default=31.2304)
     city_lon = Column(Float, default=121.4737)
     body_photos = Column(JSON, default=list)  # [{"id": "...", "url": "...", "label": "日常全身照"}]
+    # Personal comfort offset in °C added to the forecast before matching garments:
+    # negative = runs cold (怕冷, dress warmer), positive = runs hot (怕热).
+    thermal_bias = Column(Float, default=0.0)
 
 
 class Outfit(Base):

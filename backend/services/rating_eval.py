@@ -20,8 +20,9 @@ from . import rating_set, style_embed
 from .preferences import compute_preferences
 
 
-def _need_outer(lo: float, hi: float) -> bool:
-    return (lo + hi) / 2 < 22 or (hi - lo >= 7 and lo < 20)
+def _weather(sc: Dict[str, Any]) -> Dict[str, Any]:
+    # older scenarios have no wind: treat as calm, which reproduces the old scoring
+    return {"temp_min": sc["temp_min"], "temp_max": sc["temp_max"], "wind_kmh": sc.get("wind_kmh", 0)}
 
 
 def generate_batch(db: Session, n_scenarios: int = 10) -> List[Dict[str, Any]]:
@@ -39,10 +40,10 @@ def generate_batch(db: Session, n_scenarios: int = 10) -> List[Dict[str, Any]]:
     # so the batch covers the wardrobe instead of rating the same favourite 20 times
     prefs["recent_items"] = dict(prefs.get("recent_items") or {})
     for k, sc in enumerate(rating_set.scenarios(n_scenarios, seed)):
-        weather = {"temp_min": sc["temp_min"], "temp_max": sc["temp_max"]}
+        weather = _weather(sc)
         res = eng._rule_based_aesthetic_looks(
             garments, profile, weather, sc["occasion"], "", [], False, [],
-            need_outerwear=_need_outer(sc["temp_min"], sc["temp_max"]), preferences=prefs,
+            need_outerwear=eng._needs_outerwear(weather, profile), preferences=prefs,
             seed=seed + k, max_looks=4, max_gap=25)
         for look in res:
             key = frozenset(look["garment_ids"])
@@ -59,15 +60,32 @@ def generate_batch(db: Session, n_scenarios: int = 10) -> List[Dict[str, Any]]:
     return rating_set.add_looks(looks)
 
 
+class _ProfileView:
+    """The user's profile with a different 怕冷/怕热 offset, for the calibration sweep."""
+
+    def __init__(self, profile: UserProfile, bias: float):
+        self._p, self.thermal_bias = profile, bias
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._p, name)
+
+
+BIAS_SWEEP = [-4.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0]
+
+
 def _score(look: Dict[str, Any], garments: List[Garment], gmap: Dict[int, Garment], profile: UserProfile,
-           prefs: Dict[str, Any]) -> float:
+           prefs: Dict[str, Any], bias: Optional[float] = None, use_wind: bool = True) -> float:
     sc = look["scenario"]
-    weather = {"temp_min": sc["temp_min"], "temp_max": sc["temp_max"]}
-    targets = eng._temp_targets(float(sc["temp_min"]), float(sc["temp_max"]))
+    weather = _weather(sc)
+    if not use_wind:
+        weather["wind_kmh"] = 0
+    if bias is not None:
+        profile = _ProfileView(profile, bias)
+    targets = eng._weather_targets(weather, profile)
     combo = [gmap[i] for i in look["garment_ids"] if i in gmap]
     item_scores = {g.id: eng._item_pref_score(g, profile, sc["occasion"], "", [], False, [])
                    + eng._learned_item_bonus(prefs, g.id) for g in combo}
-    s, _ = eng._score_combo(combo, item_scores, targets, _need_outer(sc["temp_min"], sc["temp_max"]),
+    s, _ = eng._score_combo(combo, item_scores, targets, eng._needs_outerwear(weather, profile),
                             profile, weather, sc["occasion"])
     return s + eng._learned_pair_bonus(prefs, [g.id for g in combo])
 
@@ -103,6 +121,23 @@ def evaluate(db: Session, folds: int = 5) -> Dict[str, Any]:
 
     for name, scores in (("rules", rules), ("style", style), ("taste", taste)):
         out["configs"][name] = round(rating_set.pairwise_accuracy(scores, ratings) or 0.0, 3)
+    # 怕冷/怕热 calibration: rules-config accuracy at each personal offset, so the
+    # user can see which setting agrees best with their own ratings.
+    sweep = {}
+    for b in BIAS_SWEEP:
+        sc_b = [_score(l, garments, gmap, profile, base, bias=b) for l in looks]
+        sweep[f"{b:+g}"] = round(rating_set.pairwise_accuracy(sc_b, ratings) or 0.0, 3)
+    out["thermal_bias"] = float(getattr(profile, "thermal_bias", 0) or 0)
+    out["thermal_bias_sweep"] = sweep
+    best = max(sweep.values())
+    # prefer the smallest offset among ties: don't recommend a change the ratings can't tell apart
+    out["thermal_bias_best"] = min((float(k) for k, v in sweep.items() if v == best), key=abs)
+    windy = [l for l in looks if (l["scenario"].get("wind_kmh") or 0) > 0]
+    if len(windy) >= 6:
+        calm = [_score(l, garments, gmap, profile, base, use_wind=False) for l in looks]
+        out["wind"] = {"n_windy": len(windy),
+                       "with_wind": out["configs"]["rules"],
+                       "without_wind": round(rating_set.pairwise_accuracy(calm, ratings) or 0.0, 3)}
     out["per_look"] = [{"id": l["id"], "rating": l["rating"], "rules": round(a, 1), "style": round(b, 1),
                         "taste": round(c, 1)} for l, a, b, c in zip(looks, rules, style, taste)]
     return out

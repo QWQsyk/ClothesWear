@@ -37,6 +37,14 @@ const BODY_SHAPES = [
   "倒三角 / V型（肩宽骨感下肢修长）",
 ];
 
+const THERMAL_BIAS_OPTIONS = [
+  { value: -3, label: "很怕冷（按比天气预报低 3°C 来穿）" },
+  { value: -1.5, label: "有点怕冷（低 1.5°C）" },
+  { value: 0, label: "正常" },
+  { value: 1.5, label: "有点怕热（高 1.5°C）" },
+  { value: 3, label: "很怕热（按比天气预报高 3°C 来穿）" },
+];
+
 const SKIN_TONES = [
   "暖调自然偏白（秋季暖柔型）",
   "冷白皮（冬季冷亮型）",
@@ -456,6 +464,31 @@ export default function ProfileAndSettingsView({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs text-warmgray mb-1">
+                  体感偏好（怕冷 / 怕热）
+                </label>
+                <select
+                  value={formProfile.thermal_bias ?? 0}
+                  onChange={(e) =>
+                    setFormProfile({
+                      ...formProfile,
+                      thermal_bias: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-linen border border-sand text-sm text-charcoal"
+                >
+                  {!THERMAL_BIAS_OPTIONS.some((o) => o.value === (formProfile.thermal_bias ?? 0)) && (
+                    <option value={formProfile.thermal_bias}>自定义（{formProfile.thermal_bias}°C）</option>
+                  )}
+                  {THERMAL_BIAS_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-warmgray mt-1">推荐会按体感温度挑衣服，风大时也会自动按风寒调低。</p>
               </div>
               <div>
                 <label className="block text-xs text-warmgray mb-1">
