@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import random
@@ -13,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import style_embed
 from ..database import BASE_DIR, IMAGES_DIR
-from .image_access import own_image
+from .image_access import own_image, resolve as resolve_image
 from ..models import AISettings, Garment, Outfit, UserProfile
 from .preferences import pair_score
 from .styling_rules import filter_garments_by_gender, infer_target_gender, resolve_profile_gender
@@ -1755,6 +1756,37 @@ async def generate_tryon_visual(
     out_filename = f"tryon_{outfit.id}_{uid}.png"
     out_path = IMAGES_DIR / "tryons" / out_filename
 
+    # read the ORM attributes here (on the request's thread), then composite in a worker thread:
+    # decoding, resizing and PNG-optimising take seconds and would stall every other request
+    body_photos = list(profile.body_photos or [])
+    layout = list(outfit.canvas_layout or build_lookbook_canvas_layout(garments))
+    palette = list(outfit.color_palette or [])
+    await asyncio.to_thread(_render_tryon_poster, out_path, body_photos, layout, palette)
+
+    rel_url = own_image(f"/images/tryons/{out_filename}")
+    return {
+        "tryon_image_path": rel_url,
+        "mode": "editorial_composite_studio",
+        "message": "已为你生成高清画报级上身比例与单品叠穿预览图",
+    }
+
+
+def _image_file(url: str):
+    """Disk path of an '/images/...' url, or None (outside the images folder, hidden or missing)."""
+    if not isinstance(url, str) or not url.startswith("/images/"):
+        return None
+    return resolve_image(url[len("/images/"):])
+
+
+def _num(v: Any, default: float) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _render_tryon_poster(out_path, body_photos: List[Dict[str, Any]], layout: List[Dict[str, Any]],
+                         palette: List[Dict[str, Any]]) -> None:
     # Create a 900x1200 Editorial Magazine Try-On & Lookbook Composite Poster
     poster = Image.new("RGBA", (900, 1200), (250, 248, 245, 255))
     draw = ImageDraw.Draw(poster)
@@ -1767,13 +1799,11 @@ async def generate_tryon_visual(
     draw.rectangle([60, 110, 840, 1020], fill=(243, 240, 234, 255))
 
     # If user uploaded a full-body photo, place it on the left panel as reference figure
-    body_photos = profile.body_photos or []
     left_offset = 0
     if body_photos:
         try:
-            first_photo_url = body_photos[0].get("url", "")
-            photo_disk = BASE_DIR / "data" / first_photo_url.lstrip("/")
-            if photo_disk.exists():
+            photo_disk = _image_file(body_photos[0].get("url", ""))
+            if photo_disk:
                 b_img = Image.open(photo_disk).convert("RGBA")
                 b_img.thumbnail((340, 820), Image.Resampling.LANCZOS)
                 bx = 85 + (340 - b_img.width) // 2
@@ -1784,15 +1814,15 @@ async def generate_tryon_visual(
             left_offset = 0
 
     # Render each garment from the outfit onto the editorial silhouette / lookbook stage
-    layout = outfit.canvas_layout or build_lookbook_canvas_layout(garments)
-    sorted_layout = sorted(layout, key=lambda x: x.get("z_index", 1))
+    items = [x for x in layout if isinstance(x, dict)]
+    sorted_layout = sorted(items, key=lambda x: _num(x.get("z_index"), 1))
 
     for item in sorted_layout:
         img_url = item.get("image_url", "")
         if not img_url:
             continue
-        disk_path = BASE_DIR / "data" / img_url.lstrip("/")
-        if not disk_path.exists():
+        disk_path = _image_file(img_url)  # only real files under data/images (no ../ tricks)
+        if not disk_path:
             continue
         try:
             g_img = Image.open(disk_path).convert("RGBA")
@@ -1814,7 +1844,6 @@ async def generate_tryon_visual(
             continue
 
     # Draw color palette swatches at bottom
-    palette = outfit.color_palette or []
     sx = 70
     for sw in palette[:5]:
         hex_val = sw.get("hex", "#D8D2C7").lstrip("#")
@@ -1826,9 +1855,3 @@ async def generate_tryon_visual(
         sx += 50
 
     poster.convert("RGB").save(out_path, format="PNG", optimize=True)
-    rel_url = own_image(f"/images/tryons/{out_filename}")
-    return {
-        "tryon_image_path": rel_url,
-        "mode": "editorial_composite_studio",
-        "message": "已为你生成高清画报级上身比例与单品叠穿预览图",
-    }

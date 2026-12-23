@@ -6,6 +6,7 @@ import uuid
 from typing import Optional, Any, Dict, List
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
@@ -111,6 +112,13 @@ def update_user_profile(
     return profile
 
 
+def _save_body_photo(file_bytes: bytes, save_path) -> None:
+    img = Image.open(io.BytesIO(file_bytes))
+    img = ImageOps.exif_transpose(img)
+    img.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
+    img.convert("RGB").save(save_path, format="PNG", optimize=True)
+
+
 @router.post("/profile/photo")
 async def upload_body_photo(
     file: UploadFile = File(...),
@@ -121,13 +129,9 @@ async def upload_body_photo(
     check_storage(db)
 
     uid = uuid.uuid4().hex[:10]
-    img = Image.open(io.BytesIO(file_bytes))
-    img = ImageOps.exif_transpose(img)
-    img.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
-
     fname = f"body_{uid}.png"
-    save_path = IMAGES_DIR / "photos" / fname
-    img.convert("RGB").save(save_path, format="PNG", optimize=True)
+    # decode / resize / PNG-optimise in a thread: it can take seconds and would stall every other request
+    await run_in_threadpool(_save_body_photo, file_bytes, IMAGES_DIR / "photos" / fname)
 
     profile = db.query(UserProfile).first()
     if not profile:

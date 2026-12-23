@@ -11,6 +11,7 @@ from ..database import get_db
 from ..models import AISettings, CalendarLog, Garment, Outfit, OutfitFeedback, UserProfile
 from ..schemas import CanvasLayoutUpdateRequest, OutfitFeedbackRequest, OutfitRefineRequest, StylistRequest
 from ..services import style_embed
+from ..services.image_access import ensure_viewable
 from ..services.ai_engine import (
     diagnose_wardrobe_gaps,
     generate_stylist_outfits,
@@ -366,6 +367,9 @@ def update_outfit_canvas(
     if not outfit:
         raise HTTPException(status_code=404, detail="未找到该穿搭方案")
 
+    for item in req.canvas_layout:
+        # the poster renderer pastes these files in: without this check a layout could name someone else's photo
+        ensure_viewable(db, item.get("image_url") or None)
     outfit.canvas_layout = req.canvas_layout
     db.commit()
     db.refresh(outfit)

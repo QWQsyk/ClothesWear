@@ -17,6 +17,8 @@ from fastapi import HTTPException, Request
 
 _lock = threading.Lock()
 _hits: Dict[Tuple[str, str], Deque[float]] = defaultdict(deque)
+_SWEEP_EVERY = 1000  # drop expired keys once the table holds this many more than after the last sweep
+_next_sweep = _SWEEP_EVERY
 
 # (max events, window seconds)
 LIMITS = {
@@ -60,8 +62,13 @@ def check(kind: str, key: str) -> None:
     limit, window = LIMITS[kind]
     now = time.monotonic()
     with _lock:
-        q = _hits[(kind, key)]
+        q = _hits.get((kind, key))  # .get: looking up a key must not create an entry
+        if q is None:
+            return
         _prune(q, window, now)
+        if not q:
+            del _hits[(kind, key)]
+            return
         if len(q) >= limit:
             wait = int(q[0] + window - now) + 1
             minutes = max(1, (wait + 59) // 60)
@@ -69,9 +76,22 @@ def check(kind: str, key: str) -> None:
                                 headers={"Retry-After": str(wait)})
 
 
+def _sweep(now: float) -> None:
+    """Forget keys whose events all fell out of their window (otherwise the table only grows)."""
+    global _next_sweep
+    for k in list(_hits):
+        _prune(_hits[k], LIMITS[k[0]][1], now)
+        if not _hits[k]:
+            del _hits[k]
+    _next_sweep = len(_hits) + _SWEEP_EVERY
+
+
 def hit(kind: str, key: str) -> None:
     with _lock:
-        _hits[(kind, key)].append(time.monotonic())
+        now = time.monotonic()
+        _hits[(kind, key)].append(now)
+        if len(_hits) >= _next_sweep:
+            _sweep(now)
 
 
 def clear(kind: str, key: str) -> None:
@@ -80,5 +100,7 @@ def clear(kind: str, key: str) -> None:
 
 
 def reset_all() -> None:  # tests
+    global _next_sweep
     with _lock:
         _hits.clear()
+        _next_sweep = _SWEEP_EVERY

@@ -1,6 +1,16 @@
 # Production: docker compose up -d --build   (see DEPLOY.md)
+
+# Docker keeps container logs forever by default; on a small VM they slowly fill the disk.
+# Keep at most 3 x 10 MB per container.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
+    logging: *default-logging
     build:
       context: .
       dockerfile: deploy/backend.Dockerfile
@@ -13,6 +23,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    logging: *default-logging
     build:
       context: frontend
       dockerfile: ../deploy/frontend.Dockerfile
@@ -23,6 +34,7 @@ services:
     restart: unless-stopped
 
   caddy:
+    logging: *default-logging
     image: caddy:2-alpine
     ports:
       - "80:80"
