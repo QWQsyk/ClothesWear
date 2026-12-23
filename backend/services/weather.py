@@ -119,7 +119,10 @@ async def get_weather_for_date(
         return dict(hit[1], city=city_display)
     data = await _fetch_weather(lat, lon, city_display, target_date)
     if data.get("source") == "live":
-        _WEATHER_CACHE[key] = (time.time(), data)
+        now = time.time()
+        for k in [k for k, (t, _) in _WEATHER_CACHE.items() if now - t >= _CACHE_SECONDS]:
+            del _WEATHER_CACHE[k]  # expired entries are never read again; don't keep them forever
+        _WEATHER_CACHE[key] = (now, data)
     return dict(data)  # callers edit their copy (custom temps, feels-like); keep the cache clean
 
 

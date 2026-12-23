@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -93,7 +94,7 @@ async def set_model(req: ModelRequest, db: Session = Depends(get_db)) -> Dict[st
         if not photo:
             raise HTTPException(status_code=400, detail="还没有上传全身照")
         try:
-            cfg.model_image_path = vto.model_from_photo(photo.get("url", ""))
+            cfg.model_image_path = await run_in_threadpool(vto.model_from_photo, photo.get("url", ""))
         except vto.TryOnError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         cfg.model_source = "photo"

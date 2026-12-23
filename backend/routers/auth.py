@@ -5,7 +5,7 @@ import re
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..auth import (COOKIE, SESSION_DAYS, cookie_secure, create_session, drop_session, hash_password,
@@ -22,9 +22,20 @@ _USERNAME = re.compile(r"^[A-Za-z0-9_\-一-鿿]{2,32}$")
 
 
 class Credentials(BaseModel):
-    username: str
-    password: str
-    invite_code: str = ""
+    # caps keep a bogus multi-MB "username" from being stored as a rate-limit key
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=1024)
+    invite_code: str = Field("", max_length=256)
+
+
+_DUMMY_HASH: str = ""
+
+
+def _dummy_hash() -> str:
+    global _DUMMY_HASH
+    if not _DUMMY_HASH:
+        _DUMMY_HASH = hash_password("timing-equaliser-not-a-real-password")
+    return _DUMMY_HASH
 
 
 def _public(user: User) -> Dict[str, Any]:
@@ -98,6 +109,9 @@ def login(body: Credentials, request: Request, response: Response,
     ratelimit.check("login_fail_ip", ip)
     ratelimit.check("login_fail_user", name_key)
     user = db.query(User).filter(User.username == username).first()
+    if not user:
+        # same slow hash as a real check, so response time doesn't reveal which usernames exist
+        verify_password(body.password, _dummy_hash())
     if not user or not verify_password(body.password, user.password_hash):
         ratelimit.hit("login_fail_ip", ip)
         ratelimit.hit("login_fail_user", name_key)

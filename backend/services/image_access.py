@@ -13,6 +13,7 @@ Everything else is a 404, including for admins: other people's photos stay their
 from __future__ import annotations
 
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -154,7 +155,7 @@ def thumbnail(src: Path, width: int = THUMB_WIDTH) -> Path:
     with Image.open(src) as im:
         im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
         im.thumbnail((width, width * 2), Image.Resampling.LANCZOS)  # never upscales
-        tmp = out.with_suffix(".tmp.webp")
+        tmp = out.with_suffix(f".{uuid.uuid4().hex[:8]}.tmp.webp")  # unique: two first requests may race
         im.save(tmp, "WEBP", quality=82, method=4)  # method 6 is ~5x slower for ~2% smaller files
     tmp.replace(out)  # atomic: a parallel request never sees a half-written file
     return out

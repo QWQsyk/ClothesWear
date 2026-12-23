@@ -113,7 +113,7 @@ class StylistRequest(BaseModel):
     custom_weather_desc: Optional[str] = None
     must_include_ids: Optional[List[int]] = []
     wake_up_idle: Optional[bool] = False
-    target_date: Optional[str] = None  # YYYY-MM-DD, up to 7 days ahead; default tomorrow
+    target_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")  # up to 7 days ahead; default tomorrow
     mode: Optional[str] = "full"  # "fast": rule engine only (instant); "full": + LLM curation
     replace_ids: Optional[List[int]] = []  # unsaved outfits this generation supersedes
 

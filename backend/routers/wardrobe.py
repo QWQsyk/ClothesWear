@@ -124,8 +124,9 @@ async def analyze_upload(
     check_storage(db)
     check_garment_count(db)
 
-    img_result = process_uploaded_garment_image(
-        file_bytes, file.filename or "garment.png"
+    # segmentation is seconds of CPU work: run it in a thread so other requests (and /api/health) keep flowing
+    img_result = await run_in_threadpool(
+        process_uploaded_garment_image, file_bytes, file.filename or "garment.png"
     )
     settings, _ = effective_ai_settings(db)
 
@@ -158,12 +159,13 @@ async def analyze_upload(
             item["ai_source"] = item.get("ai_source") or "FASHN SegFormer-B4 + LaMa-ONNX"
 
     primary = segmented_items[0]
+    duplicate_notice = await run_in_threadpool(_find_duplicate_upload, db, img_result["original_image_path"])
     return {
         "original_image_path": img_result["original_image_path"],
         "cutout_image_path": primary["cutout_image_path"],
         "is_multi_garment": len(segmented_items) > 1,
         "segmented_items": segmented_items,
-        "duplicate_notice": _find_duplicate_upload(db, img_result["original_image_path"]),
+        "duplicate_notice": duplicate_notice,
         **primary,
     }
 

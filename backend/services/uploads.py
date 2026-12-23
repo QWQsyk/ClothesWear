@@ -37,9 +37,16 @@ async def read_image_upload(file: UploadFile) -> bytes:
         raise HTTPException(status_code=413, detail=f"图片太大了，请上传 {cap // (1024 * 1024)}MB 以内的照片")
     try:
         with Image.open(io.BytesIO(data)) as im:
-            im.verify()
+            # Pillow only raises above 2x MAX_IMAGE_PIXELS (below that it just warns), so check
+            # ourselves: a tiny PNG can claim 100M+ pixels and take gigabytes to decode later.
+            w, h = im.size
+            too_big = w * h > Image.MAX_IMAGE_PIXELS
+            if not too_big:
+                im.verify()
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError):
         raise HTTPException(status_code=400, detail="无法识别这张图片，请上传 JPG / PNG / WebP 格式的照片")
+    if too_big:
+        raise HTTPException(status_code=413, detail="图片像素太大了，请上传 6000 万像素以内的照片")
     return data
 
 
